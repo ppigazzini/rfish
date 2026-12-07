@@ -20,7 +20,7 @@ dev = [
 # Zensical, Material for MkDocs' maintained successor, builds it from `mkdocs.yml` as written,
 # with its own search and llms.txt export.
 docs = [
-    "zensical>=0.1.3",
+    "zensical>=0.1.4",
 ]
 
 [tool.ruff]
