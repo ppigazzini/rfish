@@ -2911,11 +2911,7 @@ impl SearchWorker {
 
             // Step 6. Pruning
             if !is_loss(best_value) {
-                if !gives_check
-                    && mv.to().some() != prev_sq
-                    && !is_loss(futility_base)
-                    && mv.move_type() != crate::board::types::MoveType::Promotion
-                {
+                if !gives_check && mv.to().some() != prev_sq && !is_loss(futility_base) {
                     // Past the second move the ordering has already offered the best
                     // captures; the rest are very unlikely to change the answer.
                     if move_count > 2 {
