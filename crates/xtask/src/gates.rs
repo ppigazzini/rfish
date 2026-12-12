@@ -2131,7 +2131,7 @@ mod tests {
         let steps = crate::meta::dispatch_steps(&workspace_root()).expect("the dispatch table");
         for (name, why) in NOT_A_GATE {
             assert!(
-                steps.contains(&(*name).to_string()),
+                steps.iter().any(|i| i == *name),
                 "`{name}` is excused as not a gate ({why}) but is no longer a step"
             );
         }

@@ -23,6 +23,6 @@
 # properties of the compiler, and a floating channel would silently invalidate
 # them.
 [toolchain]
-channel = "nightly-2026-10-25"
+channel = "nightly-2026-12-05"
 components = ["rustfmt", "clippy"]
 profile = "minimal"

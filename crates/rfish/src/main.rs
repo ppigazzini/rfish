@@ -47,9 +47,12 @@ fn main() {
     let _ = writeln!(out, "{} by the Stockfish developers (see AUTHORS)", uci::engine_name());
     let _ = out.flush();
 
-    // NOT `stdin.lock()`: the reader is moved to its own thread, and a lock guard is not
-    // `Send`. Nothing else in this process reads stdin, so there is no lock to hold.
-    if uci::run(io::BufReader::new(io::stdin()), out) {
+    // NOT `stdin.lock()`, which clippy's `bufreader_stdin` asks for: the reader is moved to
+    // its own thread, and a lock guard is not `Send`. Nothing else in this process reads
+    // stdin, so there is no lock to hold.
+    #[allow(clippy::bufreader_stdin)]
+    let input = io::BufReader::new(io::stdin());
+    if uci::run(input, out) {
         std::process::exit(1);
     }
 }

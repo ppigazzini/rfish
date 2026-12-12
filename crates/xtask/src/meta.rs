@@ -1364,7 +1364,7 @@ mod tests {
                 m.file
             );
             assert!(
-                steps.contains(&m.gate.to_string()),
+                steps.iter().any(|i| i == m.gate),
                 "{:?} names gate `{}`, which the dispatch table no longer has",
                 m.label,
                 m.gate
@@ -1424,7 +1424,7 @@ mod tests {
         let steps = dispatch_steps(&workspace_root()).expect("the dispatch table");
         for (name, _) in EXCUSED {
             assert!(
-                steps.contains(&(*name).to_string()),
+                steps.iter().any(|i| i == *name),
                 "{name} is excused but is no longer a step — a dead excuse hides the next one"
             );
         }

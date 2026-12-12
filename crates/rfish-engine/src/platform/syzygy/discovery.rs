@@ -195,7 +195,7 @@ mod tests {
     fn the_three_man_stem_set_is_the_five_pawnless_and_pawn_endings() {
         let stems = stems_for(3);
         for expected in ["KQvK", "KRvK", "KBvK", "KNvK", "KPvK"] {
-            assert!(stems.contains(&expected.to_string()), "{expected} missing from {stems:?}");
+            assert!(stems.iter().any(|i| i == expected), "{expected} missing from {stems:?}");
         }
         assert_eq!(stems.len(), 5);
     }
