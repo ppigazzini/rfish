@@ -9,8 +9,8 @@ binary once, and every binary is paired with that one reading. Four binaries cos
 a round, where four separate pairs cost eight.
 
 The order rotates every round, so no binary always runs on the hotter core. Startup -- the
-net load and the line tables -- is a second, `quit`-only run of the same binary in the same
-round, subtracted from it: it is a large share of a shallow bench and differs between ports.
+net load -- is a second, `quit`-only run of the same binary in the same round, subtracted
+from it: it is a large share of a shallow bench and differs between ports.
 
 It REFUSES, rather than reporting a ratio that means something else:
 
