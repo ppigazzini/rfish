@@ -4,6 +4,18 @@ position fen r3k2r/8/8/8/8/8/8/4K2R w KQkq - 0 1
 d
 position fen r3k2r/8/8/8/4K3/8/8/R6R w KQkq - 0 1
 d
+position fen 4k3/8/8/8/8/8/4K3/R6R w KQ - 0 1
+d
+position fen r6r/4k3/8/8/8/8/8/4K3 w kq - 0 1
+d
+position fen 4k3/8/8/8/8/8/8/R6K w Q - 0 1
+d
+position fen k6r/8/8/8/8/8/8/4K3 w k - 0 1
+d
+position fen 4k3/8/8/8/8/8/7R/4K3 w K - 0 1
+d
+position fen 4k3/r7/8/8/8/8/8/4K3 w q - 0 1
+d
 position fen r3k2r/8/8/8/8/8/8/R3K2R w HAha - 0 1
 d
 setoption name UCI_Chess960 value true
@@ -12,4 +24,8 @@ d
 go perft 3
 position fen krr5/8/8/8/8/8/8/KRR5 w CBcb - 0 1
 d
-position fen r3k2r/8/8/8/8/8/8/R3K2R w KQZq - 0 1
+position fen 4k3/8/8/8/8/8/8/4K2R w G - 0 1
+d
+position fen r3k3/8/8/8/8/8/8/4K3 w c - 0 1
+d
+position fen r3k2r/8/8/8/8/8/8/R3K2R w KQkz - 0 1

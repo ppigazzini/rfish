@@ -74,11 +74,14 @@ ucinewgame-clears-state	crates/rfish-engine/src/search/tt.rs	tools/cases/search.
 castling-rights-kqkq	crates/rfish-engine/src/board/position.rs	tools/cases/castling.uci	w KQkq
 castling-rights-shredder-notation	crates/rfish-engine/src/board/position.rs	tools/cases/castling.uci	w HAha
 castling-rights-claimed-with-no-rook	crates/rfish-engine/src/board/position.rs	tools/cases/castling.uci	4k3/8/8/8/8/8/8/4K3 w KQkq
-castling-rights-with-an-unparsable-letter	crates/rfish-engine/src/board/position.rs	tools/cases/castling.uci	w KQZq
+castling-rights-with-an-unparsable-letter	crates/rfish-engine/src/board/position.rs	tools/cases/castling.uci	w KQkz
 castling-one-side-only	crates/rfish-engine/src/board/movegen.rs	tools/cases/castling.uci	r3k2r/8/8/8/8/8/8/4K2R
 castling-path-attacked	crates/rfish-engine/src/board/movegen.rs	tools/cases/castling.uci	r3k2r/8/8/8/4K3/8/8/R6R
 castling-chess960-two-rooks-a-side	crates/rfish-engine/src/board/position.rs	tools/cases/castling.uci	krr5/8/8/8/8/8/8/KRR5 w CBcb
 castling-chess960-perft	crates/rfish-engine/src/board/movegen.rs	tools/cases/castling.uci	go perft 3
+castling-rights-dropped-when-unbacked	crates/rfish-engine/src/board/position.rs	tools/cases/castling.uci	4k3/8/8/8/8/8/4K3/R6R w KQ
+castling-rights-dropped-chess960-letter	crates/rfish-engine/src/board/position.rs	tools/cases/castling.uci	4k3/8/8/8/8/8/8/4K2R w G
+castling-rights-invalid-token-as-typed	crates/rfish-engine/src/board/position.rs	tools/cases/castling.uci	w KQkz
 castling-move-applied-to-the-board	crates/rfish-engine/src/board/position.rs	tools/cases/board.uci	moves e1g1
 
 # --- Chess960: a start position and a castling-free one ------------------------------------
