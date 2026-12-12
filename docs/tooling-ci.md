@@ -464,7 +464,7 @@ Every lane, which is what the file has rather than the ones worth mentioning:
 | Lane (job id) | Displayed as | Runs |
 |---|---|---|
 | `lint` | Format, clippy and the unsafe gate | `fmt`, `clippy`, `unsafe-lint`, `docs-lint` |
-| `zizmor` | Workflow audit (zizmor) | `uvx zizmor==1.33.0 .github/`, online audits included |
+| `zizmor` | Workflow audit (zizmor) | `uvx zizmor==1.33.1 .github/`, online audits included |
 | `actions-lock` | Actions lockfile | `gh actions-lock --verify` |
 | `test` | Linux x86-64 / macOS aarch64 / Windows x86-64 test | `cargo xtask test` on three platforms |
 | `parity` | Linux x86-64 parity | `net`, `tb-fetch`, `perft`, `golden`, `signature` on Linux |
@@ -716,7 +716,7 @@ its commit, fails there; after a change to a `uses:`, run `gh actions-lock` to w
 entry, and nobody edits the file by hand. Every checkout sets `persist-credentials: false` —
 no job pushes, and every clone here is of a public repository — and no `${{ }}` expression
 is spliced into a `run:` script: a dispatch input reaches its command through `env:`, as the
-fuzz lane's budget and seed do. The `zizmor` job holds both with `uvx zizmor==1.33.0
+fuzz lane's budget and seed do. The `zizmor` job holds both with `uvx zizmor==1.33.1
 .github/` and the job token for the online audits, and reads the lockfile, taking a tag it
 locks as pinned; the version is pinned so a zizmor release cannot redden an unchanged tree. `.github/dependabot.yml` proposes
 action updates weekly, seven days after a release, the setting zizmor's
