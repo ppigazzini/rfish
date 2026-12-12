@@ -604,7 +604,8 @@ impl SearchWorker {
         let us = self.pos.side_to_move();
         let st = self.pos.st();
         let h = &self.histories;
-        let pcv = h.correction.pawn(st.pawn_key, us);
+        let queens = self.pos.pieces(PieceType::Queen).any();
+        let pcv = h.correction.pawn(st.pawn_key, us, queens);
         let micv = h.correction.minor(st.minor_piece_key, us);
         let wnpcv = h.correction.non_pawn(self.pos.non_pawn_key(Color::White), us);
         let bnpcv = h.correction.non_pawn(self.pos.non_pawn_key(Color::Black), us);
@@ -650,6 +651,7 @@ impl SearchWorker {
         const NON_PAWN_WEIGHT: i32 = 186;
 
         let us = self.pos.side_to_move();
+        let queens = self.pos.pieces(PieceType::Queen).any();
         let (pawn_key, minor_key, np) = (
             self.pos.st().pawn_key,
             self.pos.st().minor_piece_key,
@@ -657,7 +659,7 @@ impl SearchWorker {
         );
 
         let h = &mut self.histories;
-        super::history::update_correction_entry(h.correction.pawn_mut(pawn_key, us), bonus);
+        super::history::update_correction_entry(h.correction.pawn_mut(pawn_key, us, queens), bonus);
         super::history::update_correction_entry(
             h.correction.minor_mut(minor_key, us),
             bonus * 150 / 128,

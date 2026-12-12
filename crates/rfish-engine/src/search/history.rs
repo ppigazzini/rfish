@@ -736,7 +736,8 @@ impl PawnHistory {
     }
 }
 
-/// The four correction counters one key and one side to move select.
+/// The correction counters one key and one side to move select: two pawn counters (with
+/// and without queens on the board), the minor one, and a non-pawn one per side.
 ///
 /// Upstream stores them as one bundle in a single table rather than as four tables, so a
 /// pawn key and a minor-piece key that happen to collide land on the SAME bundle and
@@ -744,7 +745,9 @@ impl PawnHistory {
 /// the numbers. The bundle is the port.
 #[derive(Clone, Copy, Debug)]
 pub struct CorrectionBundle {
-    pub pawn: i16,
+    /// Indexed by whether any queen is on the board: a pawn structure is judged apart in
+    /// the two cases, as upstream's 7f531dcd9 judges it.
+    pub pawn: [i16; 2],
     pub minor: i16,
     pub non_pawn_white: i16,
     pub non_pawn_black: i16,
@@ -752,11 +755,11 @@ pub struct CorrectionBundle {
 
 impl CorrectionBundle {
     const fn filled(v: i16) -> CorrectionBundle {
-        CorrectionBundle { pawn: v, minor: v, non_pawn_white: v, non_pawn_black: v }
+        CorrectionBundle { pawn: [v; 2], minor: v, non_pawn_white: v, non_pawn_black: v }
     }
 }
 
-/// The unified correction history: one table, four counters per row.
+/// The unified correction history: one table, five counters per row.
 ///
 /// The side to move is bit 0 of the row, as it is bit 0 of every key upstream reads since
 /// 20584a026: no drawn key sets that bit, so `key ^ side` is the key with the side in it,
@@ -781,16 +784,17 @@ impl CorrectionHistory {
         ((key ^ c.index() as Key) as usize) & (CORRECTION_HISTORY_SIZE - 1)
     }
 
-    /// The pawn-structure counter, at the row the pawn key selects.
+    /// The pawn-structure counter, at the row the pawn key selects, in the half `queens`
+    /// selects -- whether any queen is on the board.
     ///
-    /// One method per counter, each taking only the key that selects it. The table holds four
+    /// One method per counter, each taking only the key that selects it. The table holds five
     /// counters per row and the four keys used to pick them by convention: a row chosen by
     /// the pawn key and read through `.minor` compiled and returned a real counter of the
     /// wrong kind. The pairing is now the signature.
     #[inline(always)]
     #[must_use]
-    pub fn pawn(&self, k: PawnKey, c: Color) -> i32 {
-        i32::from(self.table[Self::row(k.get(), c)].pawn)
+    pub fn pawn(&self, k: PawnKey, c: Color, queens: bool) -> i32 {
+        i32::from(self.table[Self::row(k.get(), c)].pawn[usize::from(queens)])
     }
 
     /// The minor-piece counter, at the row the minor key selects.
@@ -816,8 +820,8 @@ impl CorrectionHistory {
 
     /// The pawn counter, to update.
     #[inline(always)]
-    pub fn pawn_mut(&mut self, k: PawnKey, c: Color) -> &mut i16 {
-        &mut self.table[Self::row(k.get(), c)].pawn
+    pub fn pawn_mut(&mut self, k: PawnKey, c: Color, queens: bool) -> &mut i16 {
+        &mut self.table[Self::row(k.get(), c)].pawn[usize::from(queens)]
     }
 
     /// The minor-piece counter, to update.
@@ -963,7 +967,8 @@ mod tests {
             ),
             -1338
         );
-        assert_eq!(h.correction.pawn(PawnKey::new(0), Color::White), -5);
+        assert_eq!(h.correction.pawn(PawnKey::new(0), Color::White, false), -5);
+        assert_eq!(h.correction.pawn(PawnKey::new(0), Color::White, true), -5);
         assert_eq!(
             h.continuation.get(
                 ContKey::UNREAD,
@@ -990,10 +995,11 @@ mod tests {
     #[test]
     fn the_correction_bundle_keeps_four_independent_counters() {
         let mut h = CorrectionHistory::default();
-        update_correction_entry(h.pawn_mut(PawnKey::new(7), Color::White), Bonus::new(500));
-        assert!(h.pawn(PawnKey::new(7), Color::White) > -5);
+        update_correction_entry(h.pawn_mut(PawnKey::new(7), Color::White, true), Bonus::new(500));
+        assert!(h.pawn(PawnKey::new(7), Color::White, true) > -5);
+        assert_eq!(h.pawn(PawnKey::new(7), Color::White, false), -5);
         assert_eq!(h.minor(MinorKey::new(7), Color::White), -5);
-        assert_eq!(h.pawn(PawnKey::new(7), Color::Black), -5);
+        assert_eq!(h.pawn(PawnKey::new(7), Color::Black, true), -5);
         assert_eq!(h.non_pawn(NonPawnKey::new(7, Color::White), Color::White), -5);
     }
 

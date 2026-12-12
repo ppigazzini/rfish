@@ -197,7 +197,8 @@ graph LR
 `for_tt` is the only arrow between two key types, and it is the only place the halfmove clock
 is mixed in. Everything else is a distinct space: `PosKey ^ PosKey` leaves the position domain
 for the same reason `Value - Value` leaves the score domain, and the four correction keys reach
-four counters of one table through four accessors that each take only their own key.
+the counters of one table through accessors that each take only their own key -- the pawn one
+also takes whether a queen is on the board, which picks one of its two counters.
 
 **The absence of crossings is the design.** Seven index types, seven tables, one arrow each,
 and each index built by exactly one function. Before the split, five of the seven travelled as
