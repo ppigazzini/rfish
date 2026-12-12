@@ -915,7 +915,7 @@ impl SearchWorker {
         if self.pos.is_capture_stage(mv) || self.pos.rule50_count() < 10 {
             return false;
         }
-        if self.pos.st().plies_from_null < 6 || si.ply() < Ply::new(20) {
+        if self.pos.st().rep_window < 6 || si.ply() < Ply::new(20) {
             return false;
         }
         mv.from() == self.stack[si.back(2).index()].current_move.to()

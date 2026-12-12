@@ -75,7 +75,7 @@ why the split falls where it does.
 `StateInfo`'s fields divide into two groups, exactly as upstream's do:
 
 - **Carried forward and updated incrementally**: the material, pawn, minor-piece and
-  non-pawn keys, the non-pawn material totals, `rule50`, `plies_from_null`, the en-passant
+  non-pawn keys, the non-pawn material totals, `rule50`, `rep_window`, the en-passant
   square and the castling rights.
 - **Recomputed, never copied**: the position key, the checkers, the pin and blocker sets,
   the per-type check squares, the captured piece and the repetition distance.

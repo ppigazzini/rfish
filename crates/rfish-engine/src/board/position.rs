@@ -76,8 +76,9 @@ pub struct StateInfo {
     pub castling_rights: CastlingRights,
     /// Halfmove clock, in plies.
     pub rule50: i32,
-    /// Plies since the last null move, bounding the repetition walk.
-    pub plies_from_null: i32,
+    /// Plies since the last irreversible move or null move: the window a repetition can
+    /// lie in, kept as one field so the walks read it instead of a min of two clocks.
+    pub rep_window: i32,
     /// The en-passant target, or [`Square::NONE`].
     pub ep_square: SquareOrNone,
 
@@ -115,7 +116,7 @@ impl StateInfo {
             non_pawn_key: [0; COLOR_NB],
             non_pawn_material: [VALUE_ZERO; COLOR_NB],
             rule50: 0,
-            plies_from_null: 0,
+            rep_window: 0,
             ep_square: SquareOrNone::NONE,
             castling_rights: CastlingRights::NONE,
             key: PosKey::ZERO,
@@ -911,7 +912,7 @@ impl Position {
 
         let st = self.st_mut();
         st.rule50 = rule50;
-        st.plies_from_null = 0;
+        st.rep_window = 0;
 
         // The side not to move must not be in check: that position could never arise.
         let them = !self.side_to_move;
@@ -1263,7 +1264,7 @@ impl Position {
     pub fn upcoming_repetition(&self, ply: Ply) -> bool {
         let top = self.prev.len();
         let st = &self.st;
-        let end = st.rule50.min(st.plies_from_null);
+        let end = st.rep_window;
         if end < 3 || top < 3 {
             return false;
         }
@@ -1498,7 +1499,7 @@ impl Position {
         self.st.last_move = m;
         let mut key = self.st.key ^ zobrist::side();
         self.st.rule50 += 1;
-        self.st.plies_from_null += 1;
+        self.st.rep_window += 1;
         self.game_ply = self.game_ply.next();
 
         // Clear the parent's en-passant key before anything else can set a new one.
@@ -1557,6 +1558,7 @@ impl Position {
                 let slot = Square::new(8 + self.piece_count[captured.index()] as usize);
                 self.st.material_key ^= zobrist::psq(captured, slot);
                 self.st.rule50 = 0;
+                self.st.rep_window = 0;
             }
             self.st.captured_piece = captured;
 
@@ -1566,6 +1568,7 @@ impl Position {
             if pc.piece_type() == PieceType::Pawn {
                 self.st.pawn_key ^= zobrist::psq(pc, from) ^ zobrist::psq(pc, to);
                 self.st.rule50 = 0;
+                self.st.rep_window = 0;
 
                 // A double push only sets an en-passant square when a capture is actually
                 // LEGAL there -- not merely when some enemy pawn attacks the square.
@@ -1652,9 +1655,9 @@ impl Position {
     /// `Move` store instead of a 32-byte pack. The two answer the same question exactly:
     /// the packing is a bijection of the board.
     ///
-    /// Valid only inside the reversible window, `plies <= min(rule50, plies_from_null)`,
-    /// which is the only place the walks look. Every move in it is a relocation or a
-    /// castling -- a capture or a pawn move resets `rule50`, a null move `plies_from_null` --
+    /// Valid only inside the reversible window, `plies <= rep_window`, which is the only
+    /// place the walks look. Every move in it is a relocation or a castling -- a capture,
+    /// a pawn move and a null move each reset `rep_window` --
     /// so undoing one moves a piece back and leaves its destination empty.
     #[cold]
     #[inline(never)]
@@ -1710,7 +1713,7 @@ impl Position {
         // time; nothing before the last irreversible move can match. The walk starts four
         // plies back, so every index it reads lies in `prev` and none of them is the
         // current state.
-        let end = self.st.rule50.min(self.st.plies_from_null);
+        let end = self.st.rep_window;
         let mut repetition = 0;
         let mut i = 4;
         while i <= end {
@@ -1737,7 +1740,7 @@ impl Position {
     fn verified_repetition(&self, first: i32) -> i32 {
         let st_index = self.prev.len();
         let key = self.st.key;
-        let end = self.st.rule50.min(self.st.plies_from_null);
+        let end = self.st.rep_window;
         let mut i = first;
         while i <= end {
             let Some(idx) = st_index.checked_sub(i as usize) else { break };
@@ -1814,7 +1817,7 @@ impl Position {
         //
         // A null move IS irreversible for repetition purposes, though — nothing before it
         // can repeat with the same side to move — so the repetition walk is cut here.
-        self.st.plies_from_null = 0;
+        self.st.rep_window = 0;
         self.st.captured_piece = Piece::NONE;
         self.st.last_move = Move::NONE;
         self.st.checkers = Bitboard::EMPTY;
@@ -1949,14 +1952,14 @@ impl Position {
     /// `has_game_cycle`, used to prune positions that are already drawable.
     #[must_use]
     pub fn has_repeated(&self) -> bool {
-        if self.st.rule50.min(self.st.plies_from_null) < 4 {
+        if self.st.rep_window < 4 {
             return false;
         }
         if self.st.repetition != 0 {
             return true;
         }
         for s in self.prev.iter().rev() {
-            if s.rule50.min(s.plies_from_null) < 4 {
+            if s.rep_window < 4 {
                 return false;
             }
             if s.repetition != 0 {
