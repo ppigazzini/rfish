@@ -127,15 +127,8 @@ the search compares against alpha and beta. Every constant below is upstream's, 
 this network: changing one is a strength change, not a refactor.
 
 ```rust
-let se = simple_eval(pos);                     // material lead, a pawn at PAWN_VALUE
-let se_norm   = (se * 1024) / (se.abs() + 1024);
-let nnue_norm = (nnue * 1024) / (nnue.abs() + 1024);
-let alignment = (se_norm * nnue_norm) / 512;
-
-let base_eval = nnue + nnue * alignment / 65536;
-
 let material = 521 * pawns + non_pawn_material_total;
-let v = i64::from(base_eval) * i64::from(90649 + material) / 90649;
+let v = i64::from(nnue) * i64::from(90649 + material) / 90649;
 
 let v = v - (v * pos.rule50_count() / 189).get();
 v.clamp(VALUE_TB_LOSS_IN_MAX_PLY + 1, VALUE_TB_WIN_IN_MAX_PLY - 1)
@@ -143,17 +136,10 @@ v.clamp(VALUE_TB_LOSS_IN_MAX_PLY + 1, VALUE_TB_WIN_IN_MAX_PLY - 1)
 
 Each line is doing something specific, and none of them is a scale factor:
 
-- **Alignment is agreement between the network and the material count.** Both are squashed
-  into `[-1024, 1024]` first, so the product is bounded by `2048` and is positive when the two
-  point the same way. A negative alignment means the network sees compensation the material
-  does not show — a complicated position.
-- **The sign of `nnue` decides which positions are favoured.** Winning, a positive alignment
-  raises the score and a negative one lowers it, so the search steers toward the simple win;
-  losing, the same product pulls the other way and the complicated position is preferred.
-- **The material scale is a multiplier in `i64`, truncated once.** It is upstream's form and
-  its rounding: every term above is `int` arithmetic that truncates toward zero at its own
-  division, and reordering any of them — or folding the scale into `base_eval`'s terms — moves
-  a boundary and with it the node count.
+- **The material scale is a multiplier in `i64`, truncated once.** It is upstream's rounding:
+  upstream writes `v += material * v / 90649`, the same quotient because `material` is never
+  negative, and reordering the division moves a boundary and with it the node count. Upstream
+  blended the network with a material-lead term here until 88337401b removed it.
 - **The fifty-move damping pulls the score toward zero as the halfmove clock runs.** An
   advantage that cannot be converted before the rule draws the game is not worth its nominal
   value. This one is applied to the classical fallback too, because it is a fact about the

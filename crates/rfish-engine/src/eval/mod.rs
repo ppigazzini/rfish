@@ -20,8 +20,7 @@ pub mod nnue;
 
 use crate::board::position::Position;
 use crate::board::types::{
-    Color, PAWN_VALUE, PieceType, Ply, VALUE_DRAW, VALUE_TB_LOSS_IN_MAX_PLY,
-    VALUE_TB_WIN_IN_MAX_PLY, Value,
+    Color, PieceType, Ply, VALUE_DRAW, VALUE_TB_LOSS_IN_MAX_PLY, VALUE_TB_WIN_IN_MAX_PLY, Value,
 };
 
 /// The static evaluation of `pos`, from the side to move's point of view.
@@ -82,17 +81,7 @@ fn material_only(pos: &Position) -> Value {
     Value::new(v)
 }
 
-/// The side to move's material lead, with a pawn at [`PAWN_VALUE`].
-///
-/// Upstream's `simple_eval`: the yardstick [`scale_evaluation`] holds the network against.
-fn simple_eval(pos: &Position) -> i32 {
-    let us = pos.side_to_move();
-    PAWN_VALUE.get() * (pos.count(us, PieceType::Pawn) - pos.count(!us, PieceType::Pawn))
-        + pos.non_pawn_material(us).get()
-        - pos.non_pawn_material(!us).get()
-}
-
-/// Upstream's blend of the network's score with the material on the board and the
+/// Upstream's scaling of the network's score by the material on the board and the
 /// fifty-move clock.
 ///
 /// `nnue` is the raw network output, which is what `eval` prints as internal units. Every
@@ -101,18 +90,7 @@ fn simple_eval(pos: &Position) -> i32 {
 /// `i64` where upstream widens, so every division truncates at the same place.
 #[must_use]
 pub fn scale_evaluation(nnue: Value, pos: &Position) -> Value {
-    let nnue = nnue.get();
-    let se = simple_eval(pos);
-
-    // Squash both into [-1024, 1024] so their product measures agreement: positive when the
-    // network and the material count point the same way, negative when the score rests on
-    // compensation the material does not show.
-    let se_norm = (se * 1024) / (se.abs() + 1024);
-    let nnue_norm = (nnue * 1024) / (nnue.abs() + 1024);
-    let correl = (se_norm * nnue_norm) / 512;
-
-    // Boost a straightforward position when winning, and a complicated one when losing.
-    let v = nnue + nnue * correl / 65536;
+    let v = nnue.get();
 
     // Scale by the material on the board. Upstream spells this `v += m * v / 90649`, which
     // is the same quotient -- `m` is never negative -- and costs more here.
