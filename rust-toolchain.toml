@@ -22,6 +22,11 @@
 # of the engine, but the instruction mix and every perf number in the ledger are
 # properties of the compiler, and a floating channel would silently invalidate
 # them.
+#
+# Bump it to the NEWEST dated nightly, with no cooldown, unless that nightly
+# shows an obvious regression (a red gate, or a `perf-budget` row out of
+# tolerance against rows recorded on the old pin). Build on this one toolchain
+# alone: uninstall the nightly it replaces.
 [toolchain]
 channel = "nightly-2026-12-13"
 components = ["rustfmt", "clippy"]
