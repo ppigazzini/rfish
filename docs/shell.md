@@ -28,8 +28,10 @@ would print alphabetically, and the golden pins upstream's order instead.
 
 Two behaviours worth knowing:
 
-- A `spin` out of range is **clamped, not rejected**. A GUI that asks for a 64 GiB hash on a
-  machine that cannot provide one should get the largest table the engine allows.
+- A `spin` out of range is **rejected, not clamped**, as upstream's `Option::operator=`
+  rejects it: the option keeps its previous value and nothing is printed. Clamping is not the
+  gentler version — `Threads 1025` would become 1024 workers, a value the engine is meant to
+  ignore turned into one of the largest allocations it can make.
 - An empty string is sent as `<empty>`, and `<empty>` sets it back to empty. A bare
   `default` with nothing after it is what several GUIs choke on.
 
@@ -47,9 +49,8 @@ grep for.
 
 **`export_net` answers as a build with no embedded net**, which rfish is: `No embedded network
 to export`, with or without a file name, and no file is written. Upstream's command writes out
-the net embedded in its binary and prints that line when there is none (5266764b1). Before
-that commit it re-serialised the loaded net, and rfish had a writer and a `net-roundtrip` gate
-to match. Both went with upstream's writer, since nothing is left for them to check.
+the net embedded in its binary and prints that line when there is none (5266764b1). rfish has
+no network writer, and so no round-trip gate: there is nothing for one to check.
 
 ## `bench.rs` — the benchmark
 
@@ -120,8 +121,10 @@ stale silently.
 
 **Everything it prints goes to standard error**, as upstream does: a GUI reading standard
 output must not be sent a report it cannot parse, and the progress counter overwrites its
-own line with `\r`. That is also why no golden holds it — the gate is the schedule's own
-tests, plus a field-for-field diff against the oracle with the values elided.
+own line with `\r`. That is also why no golden holds it — the gate is the schedule's own unit
+tests in `speedtest.rs`. Nothing diffs the report against the oracle: the field-for-field
+comparison, values elided, is in the body of the commit that added the command (2d39b83),
+and no gate repeats it.
 
 One row is renamed and it is the port-wide reason: upstream prints `Thread binding`, rfish
 prints `Thread distribution`, because `sched_setaffinity` has no safe interface and this
@@ -135,12 +138,14 @@ engine that exits on an unrecognised word is unusable.
 `setoption name <words...> value <words...>` splits on the **keywords**, not on position:
 both halves can contain spaces (`Move Overhead`, `Clear Hash`, a Windows `SyzygyPath`).
 
-Castling notation depends on the dialect and on the position: standard chess names the
-king's destination (`e1g1`), Chess960 names the rook's square (`e1h1`), because g1 may
-already hold a piece. `move_to_uci` takes the position for that reason, and the PV is
-rendered by walking a copy so each move is named in the position it is played in.
+Castling notation depends on the dialect: standard chess names the king's destination
+(`e1g1`), Chess960 names the rook's square (`e1h1`), because g1 may already hold a piece.
+`move_to_uci` takes the position only to read the dialect off it, which is a property of the
+game and cannot change along a line, so the PV and the ponder move are rendered against the
+root, as upstream renders them.
 
-`go perft N` is answered here and never reaches the search: it is a movegen command.
+A non-zero `go perft N` is answered here and never reaches the search: it is a movegen
+command. `go perft 0` is an ordinary search, as upstream's `if (limits.perft)` makes it.
 
 ## `debug_log.rs` — the transcript behind `Debug Log File`
 
@@ -167,7 +172,7 @@ Golden: `Stockfish/src/misc.cpp`, `Logger` and `Tie`.
 
 ## A malformed command ENDS the process, as upstream's does
 
-Upstream treats a command it cannot use as fatal, and rfish now matches it exactly:
+Upstream treats a command it cannot use as fatal, and rfish matches it exactly:
 
 ```text
 info string CRITICAL ERROR: Command `position fen this is not a fen at all` failed. Reason: Invalid FEN. Invalid piece: t
@@ -193,18 +198,17 @@ Two things follow from it, and both had to move together:
 - **No command.** Every command upstream accepts is accepted here, including the debugging
   surface it calls "custom non-UCI commands" — `d`, `eval`, `compiler`, `flip`,
   `export_net`, `speedtest`, and `help`/`license` with upstream's own text. See
-  [`speedtest.rs`](#speedtestrs--how-fast-is-this-box) for the last one to land, and what
-  pins it.
+  [`speedtest.rs`](#speedtestrs--how-fast-is-this-box) for the last of them, and what pins
+  it.
 - **Reading and searching do not share a thread.** They cannot: the search runs where `go`
   was dispatched, so a loop that reads a line, dispatches it, and only then reads the next
   one cannot see a `stop` until the search it would stop has already ended. `go infinite`
-  followed by `stop` hung forever, and that is the shape every analysis GUI uses. Stdin is
-  drained by its own thread; `stop` and `ponderhit` act there, against the shared atomics
+  followed by `stop` would hang forever, and that is the shape every analysis GUI uses. Stdin
+  is drained by its own thread; `stop` and `ponderhit` act there, against the shared atomics
   they were built for, and everything else queues and dispatches in order. `setoption`
-  raises the stop there too before it queues: since upstream a14e8ec4d it ends a running
-  search, bounded or not, and applies once it has ended, as upstream's `apply_idle` does.
-  Every other command still waits a bounded search out, `export_net` included since
-  5266764b1 took it out of `apply_idle`.
+  raises the stop there too before it queues: it ends a running search, bounded or not, and
+  applies once it has ended, as upstream's `apply_idle` (a14e8ec4d) does for the one command
+  it wraps. Every other command, `export_net` included, waits a bounded search out.
 
   **A `quit` interrupts the search only when the search cannot end by itself.** Upstream
   aborts unconditionally, and this is a deliberate divergence: `go depth 13` followed by
@@ -214,12 +218,13 @@ Two things follow from it, and both had to move together:
 
   **The reader takes BYTES, and decodes them lossily.** `BufRead::lines` reports a line that
   is not UTF-8 as an `InvalidData` error, and the reader's only two answers to an error are
-  dispatch and stop — so one stray byte ended the session, and every command after it was
-  read by nobody. `read_until` plus `String::from_utf8_lossy` drops the offending characters
-  and keeps the line, which is as close to upstream's `path_from_utf8` as a port with no
-  Win32 call gets: an ANSI `SyzygyPath` still fails to open, but it now fails where the
-  operator can see it. `uci::tests::a_line_that_is_not_utf8_ends_the_line_and_not_the_session`
-  is the gate, and it reddens the moment the reader stops on a decode error again.
+  dispatch and stop — so read that way, one stray byte would end the session, and every
+  command after it would be read by nobody. `read_until` plus `String::from_utf8_lossy` drops
+  the offending characters and keeps the line, which is as close to upstream's
+  `path_from_utf8` as a port with no Win32 call gets: an ANSI `SyzygyPath` still fails to
+  open, but it fails where the operator can see it.
+  `uci::tests::a_line_that_is_not_utf8_ends_the_line_and_not_the_session` is the gate, and
+  it reddens the moment the reader stops on a decode error.
 
   **The reader latches the `quit`; `SharedState::set_searching_unbounded` decides it.** That
   split is the whole of the invariant, because the reader cannot answer the question: it sees
@@ -249,8 +254,11 @@ Each `tools/cases/*.uci` script is driven into the engine and its output compare
 `tools/<name>.golden`.
 
 Lines whose content depends on the clock or the machine are filtered before comparison —
-`info depth`, `Total time`, `Nodes/second`, the compiler banner. Without that filter every
-golden would be a record of one machine's timing rather than of the engine's behaviour.
+`Total time`, `Nodes/second`, the compiler banner, the processor topology — and an
+`info depth` line keeps everything but its `time`, `nps` and `hashfull` fields, so a golden
+still pins its score, node count and PV (`filter_volatile` in `crates/xtask/src/gates.rs`).
+Without that filter every golden would be a record of one machine's timing rather than of the
+engine's behaviour.
 
 ### `golden-audit`
 
@@ -272,9 +280,9 @@ pass": `""` equals `""`, so two dead engines score an agreement.
 branches on**, and a fixture set is only as good as the list of properties it was partitioned
 over. That list was in nobody's head twice over: "does the golden corpus cover Shredder
 castling notation, or an en-passant capture that exposes the king along the rank?" could only
-be answered by reading three directories. `tools/fixture_properties.tsv` writes it down — 60
-rows of `<property> <owner> <fixture> <witness>` — and this gate holds it to the tree in both
-directions.
+be answered by reading three directories. `tools/fixture_properties.tsv` writes it down — one
+`<property> <owner> <fixture> <witness>` row per property — and this gate holds it to the tree
+in both directions.
 
 Direction 1: every row is still true. The owner exists, the fixture exists, and the witness
 still appears in it, so a case that stops presenting its property reddens — the option line
@@ -312,8 +320,8 @@ contract:
 2. a bare `stop` with no search running answers nothing and stays up — an engine that replied
    here would be inventing a move;
 3. `ponderhit` converts a pondering search and it still ends with exactly one `bestmove`;
-4. `quit` during a running search exits. **The timeout is the assertion**: before `go` ran off
-   the UCI thread this would have hung, and a hang in CI reads as an infrastructure flake
+4. `quit` during a running search exits. **The timeout is the assertion**: an engine whose
+   reader ignored `quit` would hang here, and a hang in CI reads as an infrastructure flake
    rather than as the engine ignoring `quit`;
 5. the same `quit`, read before the main loop has dispatched the `go` in front of it, still
    exits;
@@ -334,8 +342,10 @@ once the search ends, where upstream answers it at once.
 
 The legal move list comes from the engine's own `go perft 1` rather than being written down
 here, so the gate carries no expectation of its own — and reading anything but 20 root moves
-from the start position is a rig fault, not a verdict. 4 of 4, in 7s.
+from the start position is a rig fault, not a verdict. The gate prints how many invariants
+held.
 
-`negative-control` covers it: with `quit` no longer stopping an unbounded search, the gate
-goes red in 59s. The mutant is bounded by the GATE rather than by the engine — `async-check`
-caps its own wait at 30s and reports a broken invariant instead of hanging the run.
+`negative-control` covers it: with `quit` no longer latched by the reader, an unbounded search
+is never stopped and the gate goes red. The mutant is bounded by the GATE rather than by the
+engine — `async-check` caps its own wait at 30s and reports a broken invariant instead of
+hanging the run.

@@ -6,23 +6,24 @@ detail.
 ```
 rfish/
   crates/
-    rfish-engine/     the ENGINE: no I/O, no UCI, no stdin, no stdout
+    rfish-engine/     the ENGINE: no UCI, no stdin, no stdout
       src/board/      the value domain, bitboards, attacks, position, movegen
       src/search/     transposition table, histories, move picker, search, time
       src/eval/       the network loader, and the classical scaffolding
       src/state/      the blocks the search and the shell share
-      src/platform/   threads, and the Syzygy prober
+      src/platform/   threads, the NUMA topology, and the Syzygy prober
     rfish/            the SHELL: UCI transport, option model, benchmark. Binary `stockfish`
     xtask/            the build driver and the gate battery
 ```
 
 ## What each module owns
 
-One row per file, so a symbol can be found without a grep. Each zone's own page is the
-detail; this is the index into them.
+One row per file or group of files, so a symbol can be found without a grep. Each zone's own
+page is the detail; this is the index into them.
 
 | Module | Owns |
 |---|---|
+| `lib.rs` | the five zone modules, the `portable_simd` feature gate, and the crate's re-exports |
 | `board/types.rs` | the value domain: `Color`, `Square`, `Piece`, `Move`, `Value`, the key spaces |
 | `board/bitboard.rs`, `board/attacks.rs` | square sets, and the magic and leaper attack tables |
 | `board/zobrist.rs` | the hash words, built by a `const fn` at compile time |
@@ -44,6 +45,9 @@ detail; this is the index into them.
 | `crates/rfish/src/uci.rs` | the transport: the reader thread, the command table, the info lines |
 | `crates/rfish/src/options.rs` | the option model and the `uci` handshake |
 | `crates/rfish/src/bench.rs`, `crates/rfish/src/speedtest.rs` | the anchor's benchmark, and the throughput report |
+| `crates/rfish/src/main.rs` | the entry point: argv as one command, otherwise the UCI loop, and the exit status |
+| `crates/rfish/src/debug_log.rs` | the `Debug Log File` transcript |
+| `crates/rfish/build.rs` | the rustc version and target CPU the `compiler` command reports |
 | `crates/xtask/src/` | the build driver and every gate |
 
 ## Startup
@@ -67,16 +71,19 @@ exist to be violated:
 What **is** ordered is the network, because it is a runtime input the shell owns rather than
 engine state. Both entry paths load it before anything searches: `crates/rfish/src/main.rs`
 for the argv form, so `stockfish bench` does not silently measure the fallback, and
-`crates/rfish/src/uci.rs` for the interactive form, which also announces it. The binary
-resolves the file relative to the working directory, which is why every gate runs the engine
-from `resources/`.
+`crates/rfish/src/uci.rs` for the interactive form. Both report a net that fails to load at
+once, and announce a loaded one before each search as upstream does. The binary looks for
+the file in the working directory, then in `resources/` under it, then beside the executable
+and in `resources/` beside that (`nnue::search_paths`), which is why every gate runs the
+engine from `resources/`.
 
-**Startup is not free, and no gate in `parity` sees it — but one outside `parity` now does.**
+**Startup is not free, and no gate in `parity` sees it — but one outside `parity` does.**
 `cargo xtask perf-budget` and `budget-ab` measure a `quit`-only profile, SUBTRACT it from the
-search figure, and gate it as a second axis on its own 1% tolerance; the net load and the
-magic build are ~1.02e9 instructions against a ~1.51e9 search.
+search figure, and gate it as a second axis on its own 1% tolerance (`STARTUP_TOLERANCE` in
+`crates/xtask/src/perf.rs`); the net load and the magic build are the same order of magnitude
+as the search itself, and `budget-ab` prints the two side by side.
 [engine-eval.md](engine-eval.md) carries that axis, how to measure it, and what two
-defects on it looked like — the second was found by the gate's first run.
+defects on it looked like.
 
 ## How a search flows
 
@@ -87,12 +94,12 @@ flowchart TD
     G["uci.rs — cmd_go: parse_limits, then the pool"]
     P["platform/threads.rs — ThreadPool::search"]
     ID["search/worker.rs — iterative_deepening"]
-    AB["search/worker.rs — search (alpha-beta)"]
+    AB["search/worker.rs — node (alpha-beta)"]
     QS["search/worker.rs — qsearch"]
     MP["search/movepick.rs — next_move"]
     MG["board/movegen.rs — generate"]
     PO["board/position.rs — do_move / undo_move"]
-    TT["search/tt.rs — probe / save"]
+    TT["search/tt.rs — probe / store"]
     EV["eval/ — evaluate, then nnue/"]
     TB["platform/syzygy/ — the WDL and DTZ probes"]
     V["platform/threads.rs — elect: the best-move vote"]
@@ -116,7 +123,7 @@ flowchart TD
 which converts the clock model once for the whole pool and then opens a
 `std::thread::scope`. Helpers are spawned into it; **the main worker searches on the calling
 thread**, so a single-threaded run involves no spawn at all. Each worker runs
-`iterative_deepening` over the same root, recursing through `search` into `qsearch` at depth
+`iterative_deepening` over the same root, recursing through `node` into `qsearch` at depth
 zero. Ordering comes from the picker, leaf scores from the NNUE, and the move finally played
 is the one `elect` says the pool agrees on — see [multithreading.md](multithreading.md).
 
@@ -159,7 +166,9 @@ plainly because it is invisible: **the gate that does not exist is the point**.
 ```
 
 That is the **declared** direction: `board` reads nothing, `state` reads `board`, `eval` and
-`search` read both, `platform` reads all of them, and the shell reads the engine. The
+`search` read both, `search` also reads `eval`, `platform` reads all of them, and the shell
+reads the engine — each zone may name only the ones before it in `ZONES`
+(`crates/xtask/src/meta.rs`). The
 consequence that matters is that **perft is a complete test of the board zone**, because
 nothing below it can influence it.
 
@@ -178,9 +187,9 @@ cd crates/rfish-engine/src && for z in board state eval search platform; do
 done
 ```
 
-**Four** edges cross the declared direction today, and they are not the same kind of thing.
-The fourth is the reason this section now has a gate under it: this page said three, and said
-in the same breath that a fourth would be noticed by nobody. One already existed.
+**Four** edges cross the declared direction, and they are not the same kind of thing. The list
+below is `zone-check`'s baseline, `CROSSINGS` in `crates/xtask/src/meta.rs`, which the gate
+prints on every run; read it there rather than trusting this copy.
 
 - **`board` reads `eval`, in tests only.** `board/threats.rs` checks its recorder against
   `eval/nnue/features.rs`, the encoder that consumes what it records — the two have to agree
@@ -197,17 +206,17 @@ in the same breath that a fourth would be noticed by nobody. One already existed
   `#[cfg(test)] mod fuzz`, so unlike the first case this edge is compiled into every build.
 
 - **`search` reads `platform` a second time, and this one is not a harness.** `search/worker.rs`
-  holds an `Option<Arc<TableRegistry>>` and names `platform::syzygy`'s types in five places, so
-  the search's own type depends on the platform zone in every shipped build. Upstream inverts
+  holds an `Option<Arc<TableRegistry>>` and names `platform::syzygy`'s `Rule50`, `RankDtz` and
+  `RankedRootMove` directly, so the search's own type depends on the platform zone in every
+  shipped build. Upstream inverts
   this edge with a seam — a small table of function pointers the host fills in — and this port
   does not, which makes it **structural rather than incidental**: closing it is a design change
   with a measurable cost, since the tablebase probe is the one seam that sits on the node path.
-  It is recorded rather than fixed, and it is the edge this page did not carry until
-  `zone-check` was written.
+  It is recorded rather than fixed.
 
 None of the four is load-bearing for the search. The gate is what notices a fifth: the sibling
 C port runs a link-time zone check and the golden runs `depcheck.sh` and `linkcheck.sh` against
-a baseline that expires in both directions, and rfish now has the same property from
+a baseline that expires in both directions, and rfish has the same property from
 `cargo xtask zone-check`, in `parity`.
 
 **What it cannot see**: a `use` inside a block comment, and whether an edge is behind
@@ -249,7 +258,7 @@ that costs and what it buys.
 |---|---|---|
 | `dev` | editing | `overflow-checks = true`, `debug = 1` |
 | `test` | `cargo test` | `overflow-checks = true` |
-| `gate` | `cargo xtask test` | release codegen **plus** debug assertions and overflow checks |
+| `gate` | `cargo xtask test` | release **plus** debug assertions and overflow checks, with `lto = "thin"` and 16 codegen units |
 | `release` | shipping and measuring | `lto = "fat"`, one codegen unit, `panic = "abort"` |
 | `profiling` | `perf`, callgrind | release plus symbols, `panic = "unwind"` |
 
@@ -266,8 +275,10 @@ catches it.
 ## What is not here
 
 - **No build system beyond cargo.** `cargo xtask <step>` is the driver; there is no
-  Makefile and no shell script. The gates are Rust in the workspace, so they are
-  type-checked and clippy-linted by the same CI lane that checks the engine.
+  Makefile, and the only shell scripts, `tools/upstream/upstream_oracle.sh` and
+  `tools/upstream/oracle_profile.sh`, build and profile the upstream oracle rather than
+  rfish. The gates are Rust in the workspace, so they are type-checked and clippy-linted by
+  the same CI lane that checks the engine.
 - **No embedded network.** The net is a runtime input, fetched by `cargo xtask net` into
   `resources/`. Embedding it would make the bench anchor look like a property of this
   repository rather than of a file downloaded separately.
@@ -295,17 +306,15 @@ cargo xtask zone-check
 ```
 
 `rfish-engine`'s five zones have a declared dependency direction — `board` reads nothing,
-`state` reads `board`, `eval` and `search` read both, `platform` reads all of them — and the
-consequence that matters is that **perft is a complete test of the board zone**, because
-nothing below it can influence it. The crate boundary is checked by the compiler; this graph is
-inside ONE crate, where a cycle between modules builds fine.
+`state` reads `board`, `eval` and `search` read both, `search` also reads `eval`, `platform`
+reads all of them — and the consequence that matters is that **perft is a complete test of the
+board zone**, because nothing below it can influence it. The crate boundary is checked by the
+compiler; this graph is inside ONE crate, where a cycle between modules builds fine.
 
-So it was a property a reviewer maintained, and
-[architecture.md](architecture.md) said so: it carried a hand-written inventory of what
-crosses, with the note that a fourth edge would be noticed by nobody. **There was already a
-fourth** — `search/worker.rs` names `platform::syzygy`'s types in five places, in every shipped
-build. The gate found it on its first run, which is the second time in this repository that
-writing the instrument was worth more than the finding it was aimed at.
+Without the gate it is a property a reviewer maintains, and a hand-written inventory of what
+crosses misses an edge as quietly as it records one: `search/worker.rs` naming
+`platform::syzygy`'s types in every shipped build is the edge such an inventory missed, and the
+gate's first run is what found it.
 
 The baseline **expires in both directions**, which is the half that makes a baseline worth
 having: an undeclared crossing reddens the gate, and a declared crossing whose edge is gone
@@ -313,7 +322,7 @@ reddens it too. Both seen to fail, and `negative-control` carries the first:
 
 ```text
 UNDECLARED board -> search in board/bitboard.rs: it names a zone at or above its own, ...
-STALE search -> platform in search/harness.rs is in the baseline and the edge is gone. ...
+STALE the baseline still allows search -> platform in search/harness.rs, and that edge is gone. ...
 ```
 
 Each entry's REASON is printed on every run, not merely stored. A baseline nobody reads stops

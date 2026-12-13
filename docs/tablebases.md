@@ -8,8 +8,8 @@ Golden: `Stockfish/src/syzygy/tbprobe.cpp`.
 ## Status: ported, and verified against upstream
 
 `cargo xtask tb` drives rfish and a pristine upstream build over the positions in
-`tools/cases/tb.fens` and compares the **WDL verdict and the DTZ distance**, each with the
-state its probe left, position by position. Every one matches.
+`tools/cases/tb.fens` and `tools/cases/tb4.fens` and compares the **WDL verdict and the DTZ
+distance**, each with the state its probe left, position by position. Every one matches.
 
 That is the only gate shape worth having here. A tablebase answer is EXACT, so "close" is
 meaningless: an index computed one off reads a different position's entry and returns a
@@ -22,9 +22,10 @@ and the two children its DTZ walk recurses into — in `resources/syzygy5/`, and
 `tbcursed` golden case pins both probes (DTZ 122 and −115, matching mcfish's own golden),
 a search on each, and mcfish's two node-limited searches with probes firing mid-search.
 `golden` holds rfish to it on every push; `golden-audit` holds it to the oracle weekly.
-The case SKIPS without the set. Porting those node legs found a search divergence nothing
-else could: rfish zeroed the clock countdown per `go` where upstream zeroes it per game,
-so a node-limited stop after a game's first search landed on a different node.
+The case SKIPS without the set. Those node legs are the only witness to where the clock
+countdown is zeroed: per game, in `SearchWorker::clear`, as upstream's `ThreadPool::clear`
+does, not per `go` — zeroed per search, a node-limited stop after a game's first search
+lands on a different node, and no depth-limited gate can see it.
 
 Not done: a block cache, without which a 7-man set would be gigabytes resident. It is
 blocked on table data rather than on code.
@@ -38,7 +39,9 @@ which file answers a position.
 
 Each table has **two** keys, one per side being the stronger. A file stores `KRvK` and never
 `KvKR`, so a position where the lone king is White is mirrored before the lookup. That path
-has its own entries in the battery, because nothing else reaches it.
+has its own entries in the battery, because nothing else reaches it. `TableRegistry` maps both
+keys to one slot through `by_key`, a `HashMap` over the whole material key, so there is no
+fixed bucket count to exhaust (`platform/syzygy/mod.rs`).
 
 ## The index is where the compactness lives
 
@@ -78,15 +81,14 @@ payload is **big-endian** while everything around it is little-endian, and the s
 expansion must be **iterative** — the pairing tree runs thousands deep and a recursive walk
 overflows the thread stack.
 
-A third, which the shipped corpus cannot show: a DTZ file can **remap** its decoded values
-through a per-outcome table (`flag::MAPPED`), and **no 3-man file does**. `map_score` read
-one entry early from the port onwards, and `tb` stayed green on every probe because it
-never entered that branch. A 4-man sweep against the oracle found 73 wrong distances in
-2,800 probes, every one in a remapped table (KPvKP, KQvKR, KRvKP among them) and every WDL
-verdict right. `tb-fetch` now installs KPvKP in `resources/syzygy4/` and `tb` differences
-it through `tools/cases/tb4.fens`, which goes red on five of its rows with the read put
-back; `a_remapped_dtz_value_is_read_at_its_own_entry` pins it with a crafted pair where no
-oracle is built.
+A third, which the 3-man set cannot show: a DTZ file can **remap** its decoded values
+through a per-outcome table (`flag::MAPPED`), and **no 3-man file does**. A `map_score` that
+reads one entry early passes every 3-man probe and gets distances wrong in every remapped
+table — a 4-man sweep against the oracle found them in KPvKP, KQvKR and KRvKP, with every
+WDL verdict right. `tb-fetch` installs KPvKP in `resources/syzygy4/` and `tb` differences
+it through `tools/cases/tb4.fens`, which goes red on five of its rows with the read moved
+one entry early; `a_remapped_dtz_value_is_read_at_its_own_entry` pins it with a crafted pair
+where no oracle is built.
 
 ## The probe is not a bare table read
 
@@ -116,32 +118,31 @@ usable. That work is not done.
 
 ## The extended PV, and the two defects it took to make it match
 
-`syzygy_extend_pv` walks a won PV out to mate by repeatedly taking the top-ranked move. Its
-output diverged from upstream's for the same position, at the same score and the same node
-count, and it took two independent fixes to close.
+`syzygy_extend_pv` walks a won PV out to mate by repeatedly taking the top-ranked move. Two
+things decide whether its output matches upstream's for the same position, and neither moves
+the score or the node count.
 
-**Generation order decided ties nobody else broke.** Dumping the ranks for the first
-extension step of `8/8/8/8/8/4k3/8/4K2R w` after `h1h4` showed both black replies exactly
-tied:
+**Generation order decides ties nobody else breaks.** At the first extension step of
+`8/8/8/8/8/4k3/8/4K2R w` after `h1h4` both black replies tie exactly:
 
 ```text
 TBRANK ply=1 mv=e3d3 pen=-17 rank=-262126
 TBRANK ply=1 mv=e3f3 pen=-17 rank=-262126
 ```
 
-Neither the DTZ rank nor the mobility tie-break chose between them, so whichever the legal
-generator emitted first won. `generate_legal` was compacting stably where upstream then filtered
-by moving the LAST element over the rejected one. Upstream has since stopped filtering at all —
-it generates the captures and then the quiets, every one legal — and `generate_legal` emits
-the same sequence; see `board/movegen.rs`.
+Neither the DTZ rank nor the mobility tie-break chooses between them, so whichever the legal
+generator emits first wins. `generate_legal` emits upstream's `generate<ALL>` sequence — the
+evasions in check, otherwise the captures and then the quiets, every one legal; see
+`board/movegen.rs`.
 
-**`dtz_is_dtm` was applied at the root and nowhere else.** Upstream's OR lives INSIDE
-`rank_root_moves`, so it reaches every caller; rfish had it at the root ranking only. When
-mate is the only zeroing move DTZ *is* distance to mate, so ranking by it distinguishes a
-shorter win from a longer one. Without it every win in step 1's walk was equally top-ranked,
-the walk never truncated, and rfish displayed the SEARCH's continuation where upstream
-displays the tables' shortest mate. That is why the two agreed at depth 1 and 2 and diverged
-from depth 3 on — the shallow PVs were short enough that there was nothing left to truncate.
+**`dtz_is_dtm` applies to every ranking, not only the root's.** Upstream's OR lives INSIDE
+`rank_root_moves`, so it reaches every caller, and rfish's `rank_for_extension` carries it
+for the PV walk as `rank_root_moves` does for the root. When mate is the only zeroing move
+DTZ *is* distance to mate, so ranking by it distinguishes a shorter win from a longer one.
+Without it every win in step 1's walk is equally top-ranked, the walk never truncates, and
+the PV shows the SEARCH's continuation where upstream shows the tables' shortest mate —
+agreeing at depth 1 and 2, where the PVs are too short to truncate, and diverging from depth
+3 on.
 
 `tools/cases/tbpv.uci` pins both, and `cargo xtask golden-audit` adjudicates it against
 upstream rather than against a previous run of rfish.
@@ -150,33 +151,37 @@ upstream rather than against a previous run of rfish.
 line is extended, so the budget is divided by `MultiPV`: N lines each granted half the
 overhead would spend N/2 of it and lose the game on time. `nodestime` switches the deadline
 off completely, because the walk's `do_move` calls never reach the node counter that mode
-spends its clock in — the wall clock was then measuring the box rather than the budget, and
-the PV a run reported depended on how fast that box was. And with the budget already spent
+spends its clock in — the wall clock would measure the box rather than the budget, and the
+PV a run reported would depend on how fast that box was. And with the budget already spent
 before the first step, `Move Overhead 0` under a clock, the walk refuses rather than doing
 work every later check would abort.
 
-**The extension is capped at `MAX_PLY`, and under one reachable configuration that cap is
-its only guard.** Step 2 walks the tables playing the shortest win until the line mates, and
-its three exits are not the three they look like:
+**The extension is NOT bounded in plies, and under one reachable configuration a DTZ that
+shortens on every step is its only guard.** Upstream's `RootPVMoves` is a growable vector for
+exactly this loop, so a won line may run past `MAX_PLY`, and a cap would print a truncated
+win where the golden prints the whole one. Step 2 walks the tables playing the shortest win
+until the line mates, and its exits are not the ones they look like:
 
 | exit | when it is dead |
 |---|---|
 | `while !(rule50 && pos.is_draw(..))` | `Syzygy50MoveRule false` reduces the whole guard to `while true` |
 | `if timed_out(&start)` | `timed_out` is `uses_clock && ...`, so `go infinite` — and `nodestime`, which switches the deadline off outright — makes it constantly false |
+| `rank_for_extension` answers `None` | never on a line the tables keep ranking, which a looping one is |
 | `if legal.is_empty()` — mate | the only one left, and it assumes the tables always rank a move that shortens the win |
 
 That last assumption is about FILE DATA, which is the same class this prober refuses
 everywhere else. A table ranking a repetition top loops here forever, pushing a move and a
 board state per iteration — and a hang is the defect class a UCI host cannot tell from a slow
-engine, arriving with unbounded memory attached because a `Vec` grows where upstream's
-fixed-capacity `PVMoves` would hit an assert `-DNDEBUG` deletes. `MAX_PLY` costs nothing
-where the loop terminates: it is the longest line the rest of the engine can represent, and a
-won 3-man ending mates in a small fraction of it.
+engine, arriving with unbounded memory attached, since the PV is a `Vec` here as it is a
+growable vector upstream. Nothing in the loop refuses such a file; the reader in this zone is
+what has to. The 3-man set cannot tell a capped walk from an uncapped one: a won 3-man
+ending mates in a small fraction of `MAX_PLY`, so `tools/tbpv.golden` cannot see the
+difference.
 
 `../Stockfish`'s `refish` branch records this as a LATENT row — a real defect it could not
-reproduce, having no tablebases on that host. This repository ships a 3-man set, so the
+reproduce, having no tablebases on that host. This repository fetches a 3-man set, so the
 configuration is reachable here. The repetition check that row also names is deliberately NOT
-added: it would change which line is reported, and a bound is not a behaviour change.
+added: it would change which line is reported, and upstream's loop has none.
 
 **The audit rewrites `SyzygyPath` for the oracle.** Every case runs from the engine's own
 directory, so a relative path resolves against the ORACLE's source tree — `src/syzygy/`,
@@ -205,43 +210,44 @@ which is the case where mate is the only zeroing move and DTZ IS distance to mat
 moves are then sorted stably by rank, so moves the tables cannot separate keep their
 generated order.
 
-**A drawn root move is drawn, whatever the table says.** Both root probes open by testing the
-position the move reaches — `root_probe` as `(rule50 && is_draw) || is_repetition`,
-`root_probe_wdl` as a bare `is_draw`. The WDL fallback was missing that test entirely, a
-porting omission rather than a decision, so a move that draws by repetition or by the halfmove
-clock was ranked and scored on what the table says about the material, for a game the rules
-have already ended.
+**A drawn root move is drawn, whatever the table says.** Both root probes test the position
+the move reaches before reading a table — `root_probe` as `(rule50 && is_draw) ||
+is_repetition`, `root_probe_wdl` as a bare `is_draw` — so a move that draws by repetition or
+by the halfmove clock is ranked and scored as a draw, not on what the table says about the
+material, for a game the rules have already ended.
 
-The restored test **ignores `Syzygy50MoveRule`**, which is upstream's shape and a defect there
-rather than a choice: with the option OFF — the setting whose whole meaning is that the clock
-does not end the game — every root move becomes a draw once the clock crosses 99, and the
-ranking then switches the in-search probe off under a won position. It is inherited
-deliberately, because this port is bit-exact to the pin; `../Stockfish refish` reports the same
-finding against upstream, and the overrun it caused there — the PV walk past its array — is
-already bounded here. No gate can see this: `tb` compares WDL and DTZ probe by probe and
-nothing drives the root RANKING against the oracle, so the closest instrument is a unit test,
-and the fallback is only reachable with WDL-only tables, which the shipped 3-man corpus is not.
+The WDL fallback's test **ignores `Syzygy50MoveRule`**, which is upstream's shape and a
+defect there rather than a choice: with the option OFF — the setting whose whole meaning is
+that the clock does not end the game — every root move becomes a draw once the clock crosses
+99, and the ranking then switches the in-search probe off under a won position. It is
+inherited deliberately, because this port is bit-exact to the pin; `../Stockfish refish`
+reports the same finding against upstream, and the overrun it caused there — the PV walk past
+its array — cannot happen here, where the PV is a `Vec`. No gate can see this: `tb` compares
+WDL and DTZ probe by probe and nothing drives the root RANKING against the oracle, so the
+closest instrument is a unit test, and the fallback is only reachable with WDL-only tables,
+which the shipped 3-man corpus is not.
 
 Ranking the root also switches the in-search probe **off** for the rest of the move. Every
 move that survives the ranking preserves the result, so re-deriving from a file an answer
 already held is pure cost. The one exception is the case the ranking cannot finish: WDL
-answered, meaning no distance is known, and the root is not winning.
+answered, meaning no distance is known, and the root is winning — upstream's "probe during
+search only if DTZ is not available and we are winning" (`tbprobe.cpp`, `rank_root_moves`).
 
 What the tables say and what the search estimates are kept in separate fields. A ranked
 root move carries a `tb_score` alongside the search's `score`, and the reporter shows the
 former — the tables know the result exactly, and a search score is an estimate of a fact
-already established.
+already established. The mate hunt reads it too: at a root in the tables, a decisive
+`tb_score` alone sets `seek_mate`, from the first iteration (`search/worker.rs`).
 
 With no path set the registry is empty, no probe fires, no ranking happens, and the bench
 signature is unaffected. That property has its own check in the gate.
 
 ## What the prober COSTS, and the gate that can see it
 
-**The symbol length is ONE LOAD, not a walk, and that was 12% of the prober.** The decode loop
-found each symbol's length by walking up `base64` until the padded bitstream word stopped being
-smaller — 1,648,117,166 instructions on the probing workload, **15.9% of it and the largest
-single line in the reader**, and a data-dependent loop, so it cost the branch predictor as well
-as the pipeline.
+**The symbol length is ONE LOAD, not a walk.** The walk it replaces — up `base64` until the
+padded bitstream word stops being smaller, `walk_len` in `pairs.rs` — is a data-dependent
+loop, so it costs the branch predictor as well as the pipeline, and at 5bb813e it was **the
+largest single line in the reader**: 15.9% of the probing workload's instructions.
 
 A code no longer than K bits owns a whole number of buckets of the stream's top K bits, because
 `base64` is right-padded to 64, so a byte per bucket answers exactly what the walk searched
@@ -256,30 +262,34 @@ when the two agree — a bucket that straddles a length boundary, on any table h
 stores `NO_FAST_LEN` and reaches the walk. The decode is exact by construction rather than by
 proof, and a corrupt header costs speed instead of correctness.
 
+`cargo xtask budget-ab --syzygy` at 5bb813e, against its parent, the node count identical on
+both sides:
+
 | | avx2 | sse41 |
 |---|---:|---:|
 | probing workload | **−1,119,491,009 (−12.05%)** | **−996,752,167 (−10.03%)** |
 | bench workload | +69 (+0.0000%) | — |
 
-**The cap never binds on the corpus this repository ships**, which is worth knowing before
-anyone tunes it: the three-man tables measure `max_sym_len` 7 and 11, so their length tables
-are 128 and 2,048 bytes and **not one bucket escapes to the walk**. Twelve is sized for the
-tables the prober supports and the repository does not ship — on a five-man corpus, where a
+**The cap never binds on the three-man set**, which is worth knowing before anyone tunes it:
+the three-man tables measure `max_sym_len` 7 and 11, so their length tables are 128 and 2,048
+bytes and **not one bucket escapes to the walk**. KPvKP, which `tb-fetch` also installs, has
+not been measured. Twelve is sized for the tables the prober supports and the repository does
+not ship — on a five-man corpus, where a
 typical table is `min_sym_len` 5 and `max_sym_len` 18, `refish` measures 22% of buckets
 escaping at 12 bits, 41% at 10 and 72% at 8, and taking the cap to 8 cost them 2.5x the
 mispredicts and 12% more instructions to save 39% of the reader's L1 read misses. The knee is
 real and it is on a corpus no gate here runs, so the constant carries their numbers as
 *theirs* rather than as a measurement of this tree.
 
-The probing corpus is searched to the same node count on both sides of every run, and `tb`
-reads 264 of 264 probes matching upstream before and after. The bench figure is the control: that workload never enters this zone, which
-is the whole reason the axis had to exist before the change could be judged.
+`budget-ab` refuses a run whose two sides searched different node counts, and `tb` matched
+upstream on every probe before and after. The bench row is the control: that workload never
+enters this zone, so the probing axis is the only one that can judge a change here.
 
-
-**No bench position enters this zone.** Every one of them has more men than the shipped
-three-man corpus covers, so the decoder, the index arithmetic and the parser are absent from
-`signature`, from `perf-budget` and from every other cost figure in the tree — a zone proven
-for its answers by `tb` and unmeasured for its cost.
+**No bench position enters this zone.** `bench` sets no `SyzygyPath`, and the runs that
+measure it start with the option at its empty default, so no table is loaded — not even for
+the list's own three-man entry, `8/8/8/8/8/6k1/6p1/6K1 w - -`. The decoder, the index
+arithmetic and the parser are absent from `signature`, from `perf-budget` and from every other
+cost figure in the tree — a zone proven for its answers by `tb` and unmeasured for its cost.
 
 `cargo xtask perf-budget --syzygy` and `cargo xtask budget-ab --syzygy` bench
 `tools/cases/tb.fens` with `SyzygyPath` set instead: at `17a6c8f1e`, 268,022 nodes, 14,093
@@ -288,10 +298,6 @@ corpus the prober is the workload rather than a term in it. The counts move at e
 no gate checks them, so read them off the gate's own line; it is the three-to-one RATIO that
 is the point here. A run that loaded no tables is refused rather than
 reported. See [tooling-ci.md](tooling-ci.md).
-
-This is what the 2026-08-15 sweep's "real, and unmeasurable here" verdict on refish's
-length-walk commits was missing: the instrument, not the finding. Re-opening that question now
-needs a measurement rather than an argument.
 
 ## The parse is untrusted input, and is fuzzed as such
 
@@ -302,16 +308,17 @@ and this reads bytes nobody in the process vouches for.
 
 What can go wrong here is a **panic**, not memory corruption. `forbid(unsafe_code)` means a
 bad index is a bounds check, and a bounds check is a process that exits — a denial of service
-reachable from a downloaded file. Upstream indexes the same places unchecked, where the
-same corrupt byte is undefined behaviour instead; neither is acceptable, and only one of them
-is fixable from inside safe Rust.
+reachable from a downloaded file. Upstream bounds the same reads at load (`fits` in
+`tbprobe.cpp`, 5fd945367) and, on a table it refuses, prints `Corrupted table in file` and
+exits the process; where a check is missing there the corrupt byte is undefined behaviour
+rather than a panic. rfish answers a refused table as absent instead.
 
 `platform::syzygy::fuzz` mutates a **real** table's bytes, writes them to a `.rtbw`/`.rtbz`,
 and probes through discovery, the magic and size checks, the group set-up, the index
 arithmetic and both the WDL and DTZ decoders — the engine's own path, not a stand-in for it.
 Seeding from a table that parses is the point: a random blob dies at the magic number and
-never reaches a decoder. It found **six** distinct panics on its first afternoon, in an
-already-verified prober that matches upstream on all 264 differential probes:
+never reaches a decoder. Each row below is a panic it found in a prober that already matched
+upstream on every differential probe:
 
 | where | what a corrupt byte did |
 |---|---|
@@ -335,7 +342,7 @@ Two different fixes, chosen by **where the error can still be reported**:
 The order matters: a wrong verdict is worse than a refusal, so anything that *can* be caught
 at parse time is refused there, and clamping is only what remains. **None of it changes a
 valid table**: every bound is slack for a file upstream's own writer produced, `cargo xtask
-tb` still matches the oracle on all 264 probes, and the bench signature is untouched.
+tb` matches the oracle on every probe, and the bench signature is untouched.
 
 There is a third place, and it is the one both bounds above walk past: the **domain of the
 value** they so carefully deliver. Every row of the table bounds an *index* into the file.
@@ -352,51 +359,48 @@ else and the probe answers `Fail`, exactly as it does for a table that is not th
   simply not writing one, which is why they had to bound it where it is born and rfish can
   bound it in the type.
 
-**A total conversion over an untrusted value is a laundering step, not a convenience.** The
-constructor here had a catch-all arm reading `_ => Wdl::Draw`, and a unit test that *pinned*
-that behaviour as intended — so an invented byte became a confident draw, and `root_probe_wdl`
-ranked and scored it as a real tablebase verdict. In C and Zig the same hole ends as an
-out-of-bounds index into a five-entry map, which is loud; in safe Rust the enum makes the
-index impossible and the wrong answer silent. **The safer language moved the defect from a
-crash to a lie**, and only the missing domain check was common to all three.
+**A total conversion over an untrusted value is a laundering step, not a convenience.** A
+catch-all arm reading `_ => Wdl::Draw` — with a unit test pinning it as intended, which is how
+such an arm survives review — turns an invented byte into a confident draw that
+`root_probe_wdl` ranks and scores as a real tablebase verdict. In C and Zig the same hole
+ends as an out-of-bounds index into a five-entry map, which is loud; in safe Rust the enum
+makes the index impossible and the wrong answer silent. **The safer language moves the defect
+from a crash to a lie**, and only the missing domain check is common to all three.
 
-The last row of that table was refused only **half** way, and the nightly lane found the other
-half three days later. A pawnful file's `pieces[0]` was held to being a PAWN, which still
-accepts the pawn of the colour that has **none** — and `do_probe_table` picks the leading
-pawns' *colour* off that same nibble (`tbprobe.cpp:1174`, where upstream asserts the type and
-trusts the colour). Name the wrong colour and the collection is empty: the probe sorts
-`squares[1..0]` and indexes `lead_pawn_idx[0]` with a square the loop never wrote. One flipped
-nibble in a downloaded `KPvK.rtbw` reaches it — byte 6 is `0x11`, and `0x99` is the same pawn
-the other way round. The check now names the exact piece code, and the colour it expects comes
-from the **material** — the enumeration the filename implies, which is where `pawn_count` has
-always taken its ordering from — rather than from another byte of the same file. A file that
-disagrees is refused at load, where the answer can still be "no table".
+The last row of that table has two halves. A pawnful file's `pieces[0]` must be a PAWN, and a
+check for that alone still accepts the pawn of the colour that has **none** — while
+`do_probe_table` picks the leading pawns' *colour* off that same nibble (`tbprobe.cpp:880`,
+where upstream asserts the type and trusts the colour). Name the wrong colour and the
+collection is empty: the probe sorts `squares[1..0]` and indexes `lead_pawn_idx[0]` with a
+square the loop never wrote. One flipped nibble in a downloaded `KPvK.rtbw` reaches it — byte 6
+is `0x11`, and `0x99` is the same pawn the other way round. `TbTable::piece_lists` therefore
+checks the exact piece code, and the colour it expects comes from the **material** — the
+enumeration the filename implies, which is where `pawn_count` takes its ordering from — rather
+than from another byte of the same file. A file that disagrees is refused at load, where the
+answer can still be "no table".
 
-**A bound stated against the wrong quantity is not a weaker bound, it is an absent one.** The
-type check read as if it covered `pieces[0]`, and covered one bit of it; the fuzz lane had been
-green over the remaining hole for three nights. `../zfish` fixed the same half-hole two days
-earlier (`aa899257`), from this port's own harness finding — the two ports keep re-finding each
-other's residue, and the shape to look for is a validated field whose *consumers* read more out
-of it than the validation checked.
+**A bound stated against the wrong quantity is not a weaker bound, it is an absent one.** A
+type check reads as if it covers `pieces[0]` and covers one bit of it, and a fuzz lane stays
+green over the rest; `../zfish` closes the same half-hole in `aa899257`. The shape to look for
+is a validated field whose *consumers* read more out of it than the validation checked.
 
-**Not every corrupt file panics; one recursed.** A symmetric table probes every position as
+**Not every corrupt file panics; one recurses.** A symmetric table probes every position as
 white to move, and only a PAWNLESS one is exempt from the DTZ side check. So a symmetric
 pawnful `.rtbz` whose STM flag claims black answers `ChangeStm` for both sides, and
-`probe_dtz`'s one-ply search recursed down the quiet moves until the stack ran out — in safe
-Rust an abort, after a heap that grew with the square of the depth, because every level
+`probe_dtz`'s one-ply search would recurse down the quiet moves until the stack ran out — in
+safe Rust an abort, after a heap that grows with the square of the depth, because every level
 clones a `Position` whose history is one longer. `../mcfish`'s nightly lane found it on
-KPvKP (`23319627`), and pristine upstream segfaults on the same file. `TbTable::parse` now
+KPvKP (`23319627`), and pristine upstream segfaults on the same file. `TbTable::parse`
 refuses it; a real one has the flag clear on every file.
 
-**This harness could not have found it, for two reasons, and the second was a dead half.**
-Its seeds were the 3-man set, and KPvKP is the smallest symmetric pawnful table; it is a
-seed now. But each round also wrote ONLY the mutated file, and discovery registers a table
-through its `.rtbw` — so a mutated `.rtbz` was never registered, loaded or probed, and the
-harness had never fuzzed a DTZ file at all. Every round still parsed and answered through
-its WDL files, so all three floors stayed green; the tell was the one this page warns about,
-`parsed` and `answered` exactly equal. A round now copies the untouched partner beside the
+**Two things let this harness reach it, and without either it has a dead half.** KPvKP, the
+smallest symmetric pawnful table, is a seed beside the 3-man set. And discovery registers a
+table through its `.rtbw`, so a round that wrote ONLY a mutated `.rtbz` would never register,
+load or probe it — every round would still parse and answer through its WDL files, and all
+three floors would stay green. Each round therefore copies the untouched partner beside the
 mutated file, and a fourth floor requires a mutated DTZ file to have parsed: with the copy
-removed, the same seed parses 0 of them and the soak fails.
+removed, the same seed parses 0 of them and the soak fails. The tell for a dead half is the
+one `Reach` in `fuzz.rs` warns about: `parsed` and `answered` exactly equal.
 
 ## The gates
 
@@ -416,8 +420,9 @@ has no state of its own — the WDL search, the table read and every child of th
 search write one shared `result`, and it returns holding whatever the last of them left —
 and the search reads only whether that is `Fail`. So a state reported wrong moves no score,
 no PV and no node count, and `d` is the only place it shows: `../mcfish` `09ba7176` found its
-port reporting a zeroing best move as a plain one there. rfish's `d` printed no state at
-all, and printed nothing for a failed probe where upstream prints `0 (0)`.
+port reporting a zeroing best move as a plain one there. rfish's `d` prints the state as
+upstream's integer, and `0 (0)` for a failed probe as upstream does (the `d` arm of
+`crates/rfish/src/uci.rs`).
 
 A tablebase answer is exact, so "close" is meaningless — an index computed one off reads a
 different position's entry and returns a confident wrong verdict. A golden pinning rfish's

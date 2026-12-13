@@ -2,7 +2,8 @@
 
 `crates/rfish-engine/src/platform/` — the runtime that **hosts** the engine, rather than a
 layer beneath it. That direction is why this zone may read the board, the search and the
-evaluation while none of them may read it.
+evaluation while none of them may read it — except where `zone-check`'s baseline says why,
+and `search` does, twice: see [architecture.md](architecture.md).
 
 ## What is here
 
@@ -33,8 +34,9 @@ two of the three, and [shell.md](shell.md) owns them.
 ## What upstream has here that rfish does not
 
 Upstream's platform layer carries a large-page allocator, a NUMA topology model, a
-memory-mapping wrapper and a thread-affinity binder. None of them appear in rfish, and each
-absence is a decision rather than a gap:
+memory-mapping wrapper and a thread-affinity binder. None of them appear in rfish, and the
+absences are not one kind: each entry below says whether the no-`unsafe` constraint blocks it
+or Rust does not need it.
 
 **Large pages and aligned allocation.** The transposition table is a `Vec` of naturally
 aligned atomic words. Rust's allocator already honours the type's alignment, so there is
@@ -43,10 +45,12 @@ them portably needs a platform call that is `unsafe` — so this is a real cost 
 constraint, and it is recorded as one rather than papered over. It has not been measured.
 An allocation that cannot be satisfied aborts in the allocator, naming the size it asked
 for; upstream's `memory.h` does the same by hand, in `report_failed_allocation`, because its
-own allocators return a null that the placement-new after them would write through.
+own allocators return a null that the placement-new after them would write through. The
+transposition table is the exception: `TranspositionTable::resize` reserves with
+`try_reserve_exact`, and the shell then prints upstream's `tt.cpp` line and exits 1.
 
 **Memory mapping.** A mapping is `unsafe` in Rust because the file can change under it. The
-Syzygy prober reads with positioned file reads instead; see
+Syzygy prober reads each file whole into a `Vec<u8>` on first probe instead; see
 [tablebases.md](tablebases.md).
 
 **Converting a path from the system code page.** Upstream's `path_from_utf8` reads a
@@ -64,14 +68,14 @@ route is open there and closed here.
 
 **Cross-process shared network weights.** Upstream's `src/shm.h` and `src/shm_unix.h` let
 several engine processes on one box map a single copy of the network, so N concurrent games
-cost one 109 MiB blob instead of N. rfish has no counterpart and will not grow one. The
+cost one copy of the network instead of N. rfish has no counterpart and will not grow one. The
 benefit is multi-process only — upstream's own single-process check measured near
 equivalence, and a 1–2% slowdown where large pages are unavailable — while the cost is a
 syscall set `std` does not expose at any point: `memfd_create`, `mmap`, `AF_UNIX` datagram
 fd-passing over `SCM_RIGHTS`, `flock`, `poll` and `SIGPIPE` disposition. Every route to them
 is FFI, which is `unsafe` or a dependency. It is also downstream of NUMA replication, which
 is blocked below for the same reason, so there is no second replica here to share in the
-first place. The absence is visible in exactly one byte of output: rfish prints
+first place. The absence is visible in exactly one line of output: rfish prints
 `info string Network replica 1: Local memory.` where upstream prints `Shared memory.`, and
 `golden-audit` filters that line by name rather than pretending the two agree.
 
@@ -98,11 +102,12 @@ outright rather than redirecting it:
   FFI for the same reason, and the only alternative is first-touch — which delivers locality
   only if the touching thread is pinned, and it cannot be.
 
-Replicating without placement control would cost 112 MiB per replica to buy locality that
-nothing guarantees. That is not a trade to make speculatively, and it cannot be measured
-here: this machine reports a single node, so every arm of the experiment would return the
-same number. **The item is blocked, not pending.** Reopen it if `std` ever grows an affinity
-API, or if the zero-dependency rule is revisited on purpose rather than by accident.
+Replicating without placement control would cost a full copy of the network per replica to
+buy locality that nothing guarantees. That is not a trade to make speculatively, and it
+cannot be measured here: this machine reports a single node, so every arm of the experiment
+would return the same number. **The item is blocked, not pending.** Reopen it if `std` ever
+grows an affinity API, or if the zero-dependency rule is revisited on purpose rather than by
+accident.
 
 **Timing.** `std::time::Instant` is monotonic on every platform rfish targets, which is the
 only property the time manager needs. There is no per-platform clock module.
@@ -112,7 +117,7 @@ only property the time manager needs. There is no per-platform clock module.
 The engine crate uses `std` and nothing else, so the portable surface is whatever `std`
 guarantees. The two places platform differences are visible:
 
-- `Tablebases::discover` splits `SyzygyPath` on `;` under Windows and `:` elsewhere.
+- `TableRegistry::discover` splits `SyzygyPath` on `;` under Windows and `:` elsewhere.
 - The engine binary is `stockfish.exe` on Windows, which `crates/xtask/src/runner.rs` knows
   when it locates the binary for a gate.
 
@@ -130,5 +135,5 @@ right up to the point where the allocator gives up.
 |---|---|---|
 | `test` | the topology model, the three auto policies and the `NumaPolicy` bounds, as PURE FUNCTIONS — the only way this class may be exercised, because a reproducer that drives the binary has taken this box down twice | [tooling-ci.md](tooling-ci.md) |
 | `golden` | the shell still prints `info string Network replica 1: Local memory.` in upstream's own words, which is this zone's honest report of what it cannot do | [shell.md](shell.md) |
-| `zone-check` | nothing above this zone reads it, which is what makes the direction stated at the top of this page a fact rather than an intention | [architecture.md](architecture.md) |
+| `zone-check` | no other engine zone reads this one except the two `search` edges its baseline names, which is what makes the direction stated at the top of this page a fact rather than an intention | [architecture.md](architecture.md) |
 | `unsafe-lint` | the file reads that replace upstream's FFI are still the whole mechanism | [architecture.md](architecture.md) |
