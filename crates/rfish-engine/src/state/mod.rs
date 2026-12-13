@@ -269,7 +269,10 @@ impl RootMove {
             mean_squared_score: MEAN_SQUARED_SENTINEL,
             sel_depth: 0,
             pv: vec![mv],
-            previous_pv: Vec::new(),
+            // Seeded with the move itself, not left empty: a stop before the first iteration
+            // reports the previous line, and an empty one printed `pv` with nothing after it
+            // (upstream 7924889cb).
+            previous_pv: vec![mv],
             tb_rank: 0,
             tb_score: VALUE_DRAW,
             effort: 0,
