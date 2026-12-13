@@ -43,8 +43,7 @@ use crate::board::types::{Ply, VALUE_ZERO, Value};
 
 pub use common::NetError;
 use common::{
-    HIDDEN_ONE_VAL, L1, L2, L3, LAYER_STACKS, NetReader, NetWriter, OUTPUT_SCALE, VERSION,
-    WEIGHT_SCALE_BITS,
+    HIDDEN_ONE_VAL, L1, L2, L3, LAYER_STACKS, NetReader, NetWriter, VERSION, WEIGHT_SCALE_BITS,
 };
 use features::{K32H3_DIMENSIONS, THREAT_AND_PP_DIMENSIONS};
 use layers::{AffineLayer, clipped_relu, sqr_clipped_relu};
@@ -126,9 +125,9 @@ impl LayerStack {
         let fwd = fc_2_out + (fc_0_out[L2 - 2] - fc_0_out[L2 - 1]);
 
         // `fwd` is quantised so that 1.0 is `HIDDEN_ONE_VAL * 2^WEIGHT_SCALE_BITS * 2`, and
-        // the caller wants 1.0 to be `600 * OUTPUT_SCALE`. The i64 is what makes the
-        // product safe; the division truncates toward zero, as upstream's does.
-        let multiplier = 600 * OUTPUT_SCALE;
+        // the caller wants 1.0 to be 600. The i64 is what makes the product safe; the
+        // division truncates toward zero, as upstream's does.
+        let multiplier = 600;
         let denominator = HIDDEN_ONE_VAL * (1 << WEIGHT_SCALE_BITS) * 2;
         ((i64::from(fwd) * multiplier) / denominator) as i32
     }
@@ -287,8 +286,7 @@ impl Network {
     pub fn evaluate(&self, pos: &Position, ply: Ply, scratch: &mut EvalScratch) -> Value {
         let bucket = self.stack_of(pos);
         self.transformer.transform(pos, ply.index(), scratch);
-        let positional = self.stacks[bucket].propagate(scratch.transformed());
-        Value::new((i64::from(positional) / OUTPUT_SCALE) as i32)
+        Value::new(self.stacks[bucket].propagate(scratch.transformed()))
     }
 
     /// Every bucket's output, and which one this position actually uses.
@@ -307,8 +305,7 @@ impl Network {
         };
         self.transformer.transform(pos, 0, scratch);
         for (bucket, stack) in self.stacks.iter().enumerate() {
-            let positional = stack.propagate(scratch.transformed());
-            trace.positional[bucket] = Value::new((i64::from(positional) / OUTPUT_SCALE) as i32);
+            trace.positional[bucket] = Value::new(stack.propagate(scratch.transformed()));
         }
         trace
     }

@@ -124,8 +124,6 @@ pub const L3: usize = 32;
 /// a game -- and its own table sends each key without a head of its own to one that has one.
 pub const LAYER_STACKS: usize = 192;
 
-/// Scales the final output into centipawn-adjacent units.
-pub const OUTPUT_SCALE: i64 = 16;
 /// How far a layer's accumulator is shifted down before the activation.
 pub const WEIGHT_SCALE_BITS: u32 = 6;
 /// Clamp of a feature-transformer output before the pairwise multiply.

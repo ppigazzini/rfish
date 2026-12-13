@@ -763,10 +763,10 @@ const MUTANTS: &[Mutant] = &[
     Mutant {
         // SCALES the network's output rather than unbounding it: the activations are still
         // clamped, so the engine stays a sane chess engine and the gate answers in seconds.
-        label: "network output scale 16 -> 17",
-        file: "crates/rfish-engine/src/eval/nnue/common.rs",
-        find: "pub const OUTPUT_SCALE: i64 = 16;",
-        replace: "pub const OUTPUT_SCALE: i64 = 17;",
+        label: "network output scale 600 -> 601",
+        file: "crates/rfish-engine/src/eval/nnue/mod.rs",
+        find: "let multiplier = 600;",
+        replace: "let multiplier = 601;",
         gate: "nnue-check",
     },
     Mutant {
