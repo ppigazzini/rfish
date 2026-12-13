@@ -35,8 +35,8 @@ use crate::board::types::{
     Bound, Color, Expect, MAX_MOVES, MAX_PLY, Move, NodeKind, NonPv, Piece, PieceType, Ply, Pv,
     QuiescentKind, Root, Square, SquareOrNone, VALUE_DRAW, VALUE_INFINITE, VALUE_MATE,
     VALUE_MATE_IN_MAX_PLY, VALUE_NONE, VALUE_TB, VALUE_TB_LOSS_IN_MAX_PLY, VALUE_TB_WIN_IN_MAX_PLY,
-    VALUE_ZERO, Value, is_decisive, is_loss, is_mate_or_mated, is_valid, is_win, mate_in, mated_in,
-    piece_value,
+    VALUE_ZERO, Value, is_decisive, is_loss, is_mate, is_mate_or_mated, is_mated, is_valid, is_win,
+    mate_in, mated_in, piece_value,
 };
 use crate::eval;
 use crate::eval::nnue::{Network, Scratch};
@@ -1273,7 +1273,13 @@ impl SearchWorker {
                     self.repair_aborted_multipv_line(pv_idx);
                 }
 
-                self.root_moves[pv_first..=pv_idx].sort();
+                if self.multi_pv > 1 {
+                    if self.root_in_tb {
+                        self.order_tb_root_lines(pv_idx);
+                    } else {
+                        self.root_moves[pv_first..=pv_idx].sort();
+                    }
+                }
 
                 if main_thread
                     && !self.shared.stopped()
@@ -1491,6 +1497,33 @@ impl SearchWorker {
         }
 
         uci_pv_sent
+    }
+
+    /// Order the `MultiPV` lines searched so far when the root is in the tablebases.
+    ///
+    /// The tablebase rank may order the root by DTZ -- after a repetition for a win, and for
+    /// a loss with drawing chances -- so mate scores can come out of order across lines. Once
+    /// the search has PROVEN a mate for line `pv_idx`, its rank is lifted to the best line's;
+    /// once it has proven a mated-in, lowered to the worst of the `MultiPV` lines'. Then
+    /// every line so far is sorted by rank first and score second, stably (upstream
+    /// 4c3a14e8d).
+    fn order_tb_root_lines(&mut self, pv_idx: usize) {
+        let searched = &self.root_moves[pv_idx];
+        if !searched.is_inexact() {
+            debug_assert!(
+                !((searched.tb_rank >= 0 && is_mated(searched.score))
+                    || (searched.tb_rank <= 0 && is_mate(searched.score))),
+                "a proven mate contradicts the tablebase verdict"
+            );
+            if searched.tb_rank > 0 && is_mate(searched.score) {
+                self.root_moves[pv_idx].tb_rank = searched.tb_rank.max(self.root_moves[0].tb_rank);
+            } else if searched.tb_rank < 0 && is_mated(searched.score) {
+                let worst = self.root_moves[..self.multi_pv].iter().map(|rm| rm.tb_rank).min();
+                self.root_moves[pv_idx].tb_rank =
+                    searched.tb_rank.min(worst.unwrap_or(searched.tb_rank));
+            }
+        }
+        self.root_moves[..=pv_idx].sort_by(|a, b| b.tb_rank.cmp(&a.tb_rank).then_with(|| a.cmp(b)));
     }
 
     /// Keep an aborted `MultiPV` line from overtaking the one above it.
@@ -3808,6 +3841,56 @@ mod tests {
         let r = search_fen("r5rk/5p1p/5R2/4B3/8/8/7P/7K w - - 0 1", 12);
         assert!(r.score >= VALUE_MATE - 6, "score {} is not a forced mate", r.score);
         assert_eq!(format!("{:?}", r.best_move), "f6a6");
+    }
+
+    /// Upstream 4c3a14e8d: under a tablebase root, a `MultiPV` line that has PROVEN a mate
+    /// rises to the best line's rank and one that has proven a mated-in falls to the worst
+    /// `MultiPV` line's; the lines so far then sort by rank, then score. No gate reaches this
+    /// -- the bench has no tablebase root and the fixtures carry the 3-man set -- so the
+    /// arithmetic is pinned here.
+    #[test]
+    fn tablebase_multipv_lines_are_ordered_by_proven_mates() {
+        let legal = generate_legal(&Position::from_fen(START_FEN, false).expect("valid"));
+        let mk = |i: usize, rank: i32, score: Value| {
+            let mut rm = RootMove::new(legal[i]);
+            rm.tb_rank = rank;
+            rm.score = score;
+            rm
+        };
+        let mut w = SearchWorker::new(0, SharedState::new());
+        w.multi_pv = 3;
+
+        // A win ranked by DTZ: the best-ranked line has proven nothing, the second a mate.
+        w.root_moves = vec![
+            mk(0, 1000, Value::new(300)),
+            mk(1, 900, mate_in(Ply::new(5))),
+            mk(2, 800, Value::new(200)),
+        ];
+        w.order_tb_root_lines(1);
+        assert_eq!(w.root_moves[0].mv, legal[1], "the mate shares the best rank and outscores it");
+        assert_eq!(w.root_moves[0].tb_rank, 1000);
+        assert_eq!(w.root_moves[1].mv, legal[0]);
+
+        // A loss: a proven mated-in falls to the worst rank among the `MultiPV` lines.
+        w.root_moves = vec![
+            mk(0, -100, Value::new(-300)),
+            mk(1, -200, mated_in(Ply::new(6))),
+            mk(2, -300, Value::new(-400)),
+        ];
+        w.order_tb_root_lines(1);
+        assert_eq!(w.root_moves[1].mv, legal[1]);
+        assert_eq!(w.root_moves[1].tb_rank, -300);
+
+        // A one-sided score proves nothing, so its rank stays and so does the order.
+        w.root_moves = vec![
+            mk(0, 1000, Value::new(300)),
+            mk(1, 900, mate_in(Ply::new(5))),
+            mk(2, 800, Value::new(200)),
+        ];
+        w.root_moves[1].inexact_lower = true;
+        w.order_tb_root_lines(1);
+        assert_eq!(w.root_moves[0].mv, legal[0]);
+        assert_eq!(w.root_moves[1].tb_rank, 900);
     }
 
     /// The node counter must count MOVES MADE, not nodes entered. Getting this backwards
