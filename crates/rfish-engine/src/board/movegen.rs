@@ -381,11 +381,10 @@ fn generate_pawn_moves<S: MoveSink>(
             }
         }
 
-        // An en passant capture cannot resolve a discovered check: it removes the pawn that
-        // blocked the line, so the check remains.
-        if let Some(ep) = pos.ep_square().square()
-            && !(evasions && target.contains(ep.shift(up)))
-        {
+        // No discovered-check test in evasions: `do_move` records the square only when the
+        // double push discovers no check, so with one set the only possible checker is the
+        // pushed pawn itself, which the capture removes.
+        if let Some(ep) = pos.ep_square().square() {
             // The square is recorded only when some pawn can legally take on it, so the pin
             // masks are the whole legality test left -- including the rank pin that removing
             // two pawns at once would expose.
