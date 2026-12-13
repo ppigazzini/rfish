@@ -330,6 +330,18 @@ contract:
    exits;
 6. a `setoption` inside a running BOUNDED search ends it with one legal `bestmove` and then
    answers `isready`, within 30s of a 200M-node bound that would otherwise run for minutes.
+7. `go infinite` on a stalemate sends no `bestmove` in the two seconds before `stop`, and
+   exactly one, `(none)`, after it;
+8. the same for `go ponder` and `ponderhit`;
+9. the same for `go infinite` on a mate in one, whose depth loop runs out in milliseconds:
+   the wait comes after the loop, not only at a root with no legal move;
+10. a `stop` piped with the `go infinite` it interrupts, at `MultiPV 218` on Kiwipete, leaves
+    no `info` line whose `pv` is empty, and at least one line carries a move.
+
+7, 8 and 10 are upstream's own tests (`tests/instrumented.py`, 22586d22a); 9 is the same wait
+one shape over. Like upstream's, 7-9 read for two seconds rather than sending an `isready`:
+`go` runs on the dispatch thread here, so an `isready` sent during a search is answered only
+once the search ends, where upstream answers it at once.
 
 The legal move list comes from the engine's own `go perft 1` rather than being written down
 here, so the gate carries no expectation of its own — and reading anything but 20 root moves

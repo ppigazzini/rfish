@@ -513,12 +513,83 @@ pub(crate) fn async_check() -> Result<Outcome, String> {
         )),
     }
 
+    // 7-9. THE WAIT A PONDERING OR INFINITE SEARCH OWES THE GUI. UCI forbids either to report
+    //    before `stop` or `ponderhit`, however little there was to search, so no bestmove may
+    //    arrive in the two seconds before the release is sent, and exactly one must arrive
+    //    after it. That is upstream's own assertion (22586d22a), which reads for two seconds
+    //    rather than sending an `isready` -- here an `isready` is queued behind the search, so
+    //    its answer cannot order anything. Upstream's suite added the two no-legal-move cases
+    //    with its fix; the forced mate is this tree's own, a depth loop that runs out in
+    //    milliseconds and then reported at once.
+    let stalemate = "position fen 7k/5Q2/6K1/8/8/8/8/8 b - - 0 1";
+    let mate_in_one = "position fen 6k1/5ppp/8/8/8/8/8/R5K1 w - - 0 1";
+    for (label, position, go, release, want) in [
+        ("stalemate, go infinite", stalemate, "go infinite", "stop", "(none)"),
+        ("stalemate, go ponder", stalemate, "go ponder", "ponderhit", "(none)"),
+        ("mate in one, go infinite", mate_in_one, "go infinite", "stop", "a1a8"),
+    ] {
+        let (out, _, released_at) =
+            drive_async_inner(&engine, &cwd, &[position, go], 2, &[release], 30)?;
+        let early = out[..released_at].lines().any(|l| l.starts_with("bestmove "));
+        let moves: Vec<&str> = out.lines().filter_map(|l| l.strip_prefix("bestmove ")).collect();
+        match moves.as_slice() {
+            [_] if early => problems.push(format!("{label}: bestmove came before {release}")),
+            [one] if one.split_whitespace().next() != Some(want) => {
+                problems.push(format!("{label}: bestmove {one:?}, expected {want:?}"));
+            }
+            [_] => println!("  \x1b[32mok\x1b[0m {label} holds its bestmove until {release}"),
+            other => problems
+                .push(format!("{label}: expected exactly one bestmove, got {}", other.len())),
+        }
+    }
+
+    // 10. A `stop` piped with the `go` it interrupts, at MultiPV 218, so the first iteration
+    //     is still searching every root move when it lands (upstream's 22586d22a). Every info
+    //     line must end its pv with a move: an iteration cut short reports each root move it
+    //     had not reached on the line that move carried in, which was empty before 7924889cb.
+    //     At least one line must carry a pv, or the invariant held over nothing.
+    let out = drive_async(
+        &engine,
+        &cwd,
+        &[
+            "setoption name MultiPV value 218",
+            "position fen r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 10",
+            "go infinite",
+            "stop",
+        ],
+        0,
+        &[],
+        30,
+    )?;
+    let infos = || out.lines().filter(|l| l.starts_with("info "));
+    let empty = infos().filter(|l| l.trim_end().ends_with(" pv")).count();
+    let carried = infos().any(|l| {
+        l.split_once(" pv ").is_some_and(|(_, rest)| rest.starts_with(|c| ('a'..='h').contains(&c)))
+    });
+    let hits = out.lines().filter(|l| l.starts_with("bestmove ")).count();
+    if hits != 1 {
+        problems.push(format!("immediate stop at MultiPV 218: expected one bestmove, got {hits}"));
+    } else if empty != 0 {
+        problems.push(format!(
+            "immediate stop at MultiPV 218: {empty} info line(s) end with an empty pv"
+        ));
+    } else if !carried {
+        problems.push(
+            "immediate stop at MultiPV 218: no info line carried a pv -- nothing was checked"
+                .to_string(),
+        );
+    } else {
+        println!(
+            "  \x1b[32mok\x1b[0m an immediate stop at MultiPV 218 leaves no info line with an empty pv"
+        );
+    }
+
     for p in &problems {
         eprintln!("  \x1b[31m{p}\x1b[0m");
     }
     println!(
-        "async-check: {} of 6 invariants hold on the interrupted-search path",
-        6 - problems.len()
+        "async-check: {} of 10 invariants hold on the interrupted-search path",
+        10 - problems.len()
     );
     Ok(Outcome::check(problems.is_empty(), format!("{} invariant(s) broken", problems.len())))
 }
@@ -542,7 +613,7 @@ fn drive_async(
     then: &[&str],
     bound_secs: u64,
 ) -> Result<String, String> {
-    let (out, _) = drive_async_inner(engine, cwd, open, wait_secs, then, bound_secs)?;
+    let (out, _, _) = drive_async_inner(engine, cwd, open, wait_secs, then, bound_secs)?;
     Ok(out)
 }
 
@@ -555,10 +626,13 @@ fn drive_async_status(
     then: &[&str],
     bound_secs: u64,
 ) -> Result<Run, String> {
-    let (_, run) = drive_async_inner(engine, cwd, open, wait_secs, then, bound_secs)?;
+    let (_, run, _) = drive_async_inner(engine, cwd, open, wait_secs, then, bound_secs)?;
     Ok(run)
 }
 
+/// Returns the output, how the engine ended, and how many bytes of the output had arrived
+/// when the interrupting script was sent -- `out[..released_at]` is what the engine said
+/// before it was told anything more.
 fn drive_async_inner(
     engine: &Path,
     cwd: &Path,
@@ -566,8 +640,9 @@ fn drive_async_inner(
     wait_secs: u64,
     then: &[&str],
     bound_secs: u64,
-) -> Result<(String, Run), String> {
-    use std::io::Write;
+) -> Result<(String, Run, usize), String> {
+    use std::io::{BufRead, Write};
+    use std::sync::{Arc, Mutex};
 
     let mut child = std::process::Command::new(engine)
         .current_dir(cwd)
@@ -577,6 +652,27 @@ fn drive_async_inner(
         .spawn()
         .map_err(|e| format!("{}: {e}", engine.display()))?;
 
+    // Read stdout on its own thread as it arrives, while this one bounds the wait:
+    // `wait_with_output` cannot be interrupted, so a hung engine would hang the gate -- and a
+    // gate that never answers is exactly what this invariant is testing for. Reading AS IT
+    // ARRIVES is what lets the caller see what came before the interrupting script.
+    let stdout = child.stdout.take().ok_or("the engine has no standard output")?;
+    let seen = Arc::new(Mutex::new(String::new()));
+    let reader = {
+        let seen = Arc::clone(&seen);
+        std::thread::spawn(move || {
+            let mut stdout = std::io::BufReader::new(stdout);
+            let mut line = Vec::new();
+            while matches!(stdout.read_until(b'\n', &mut line), Ok(n) if n > 0) {
+                seen.lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .push_str(&String::from_utf8_lossy(&line));
+                line.clear();
+            }
+        })
+    };
+
+    let released_at;
     {
         let stdin = child.stdin.as_mut().ok_or("the engine has no standard input")?;
         for line in open {
@@ -584,6 +680,7 @@ fn drive_async_inner(
         }
         stdin.flush().map_err(|e| format!("flushing to the engine: {e}"))?;
         std::thread::sleep(std::time::Duration::from_secs(wait_secs));
+        released_at = seen.lock().unwrap_or_else(std::sync::PoisonError::into_inner).len();
         for line in then {
             writeln!(stdin, "{line}").map_err(|e| format!("writing to the engine: {e}"))?;
         }
@@ -591,16 +688,6 @@ fn drive_async_inner(
     }
     // Drop stdin so the engine sees end of input even if it is waiting on more.
     drop(child.stdin.take());
-
-    // Read stdout on this thread while bounding the wait: `wait_with_output` cannot be
-    // interrupted, so a hung engine would hang the gate — and a gate that never answers is
-    // exactly what this invariant is testing for.
-    let mut stdout = child.stdout.take().ok_or("the engine has no standard output")?;
-    let reader = std::thread::spawn(move || {
-        let mut buf = String::new();
-        let _ = std::io::Read::read_to_string(&mut stdout, &mut buf);
-        buf
-    });
 
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(bound_secs);
     let run = loop {
@@ -614,8 +701,11 @@ fn drive_async_inner(
             None => std::thread::sleep(std::time::Duration::from_millis(100)),
         }
     };
-    let out = reader.join().map_err(|_| "the engine's output reader panicked")?;
-    Ok((out.replace('\r', ""), run))
+    reader.join().map_err(|_| "the engine's output reader panicked")?;
+    let out = std::mem::take(&mut *seen.lock().unwrap_or_else(std::sync::PoisonError::into_inner));
+    // `\r` is removed after the split point was taken, so count the ones before it.
+    let released_at = released_at - out[..released_at].matches('\r').count();
+    Ok((out.replace('\r', ""), run, released_at))
 }
 
 /// The pinned upstream commit and the golden checkout must agree, in BOTH directions.
