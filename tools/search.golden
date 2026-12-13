@@ -1,31 +1,31 @@
 rfish 0.1.0 by the Stockfish developers (see AUTHORS)
 info string Network replica 1: Local memory.
-info depth 1 seldepth 2 multipv 1 score cp 0 nodes 20 tbhits 0 pv d2d4
-info depth 2 seldepth 3 multipv 1 score cp 81 nodes 70 tbhits 0 pv d2d4 c7c6
-info depth 3 seldepth 6 multipv 1 score cp 43 nodes 337 tbhits 0 pv g1f3 c7c6
-info depth 4 seldepth 7 multipv 1 score cp 2 nodes 990 tbhits 0 pv d2d4 d7d5 c1f4 c7c6
-info depth 5 seldepth 7 multipv 1 score cp 19 nodes 1103 tbhits 0 pv d2d4 d7d5
-info depth 6 seldepth 7 multipv 1 score cp 32 nodes 1250 tbhits 0 pv d2d4 d7d5
-info depth 7 seldepth 13 multipv 1 score cp 24 nodes 4005 tbhits 0 pv c2c4 e7e5 b1c3 g8f6 g1f3 e5e4
-info depth 8 seldepth 13 multipv 1 score cp 22 nodes 6022 tbhits 0 pv e2e4 e7e5 g1f3 g8f6 f3e5 f6e4 d2d4
-info depth 9 seldepth 12 multipv 1 score cp 25 nodes 7633 tbhits 0 pv e2e4 c7c5 g1f3 b8c6 b1c3 g8f6
-info depth 10 seldepth 18 multipv 1 score cp 24 nodes 12173 tbhits 0 pv e2e4 c7c5 g1f3 b8c6 f1b5 e7e6 b5c6 b7c6
-info depth 11 seldepth 13 multipv 1 score cp 29 nodes 13864 tbhits 0 pv e2e4 c7c5 g1f3 b8c6 f1b5 g8f6 e4e5 f6d5 e1g1 a7a6 b5c6 d7c6
-info depth 12 seldepth 15 multipv 1 score cp 28 lowerbound nodes 20000 tbhits 0 pv e2e4 e7e6
-bestmove e2e4 ponder e7e6
+info depth 1 seldepth 3 multipv 1 score cp 32 nodes 22 tbhits 0 pv a2a3 a7a6
+info depth 2 seldepth 3 multipv 1 score cp 80 nodes 116 tbhits 0 pv d2d4 c7c6
+info depth 3 seldepth 7 multipv 1 score cp 29 nodes 742 tbhits 0 pv c2c3 c7c6
+info depth 4 seldepth 9 multipv 1 score cp 11 nodes 1157 tbhits 0 pv d2d4 d7d5 c2c3 e7e6 c1f4
+info depth 5 seldepth 7 multipv 1 score cp 37 nodes 1302 tbhits 0 pv c2c3 d7d5
+info depth 6 seldepth 9 multipv 1 score cp 49 nodes 2185 tbhits 0 pv e2e4 c7c5
+info depth 7 seldepth 12 multipv 1 score cp 43 nodes 3903 tbhits 0 pv e2e4 d7d6 g1f3 g8f6
+info depth 8 seldepth 12 multipv 1 score cp 41 nodes 4566 tbhits 0 pv e2e4 e7e5 g1f3 g8f6 b1c3 b8c6 d2d4
+info depth 9 seldepth 11 multipv 1 score cp 41 nodes 4666 tbhits 0 pv e2e4 e7e5 g1f3 g8f6 b1c3 b8c6 d2d4 e5d4 f3d4
+info depth 10 seldepth 14 multipv 1 score cp 50 nodes 8206 tbhits 0 pv e2e4 e7e5 g1f3 b8c6 f1b5 f8c5 e1g1 g8f6 b1c3
+info depth 11 seldepth 16 multipv 1 score cp 46 nodes 12255 tbhits 0 pv e2e4 e7e5 g1f3 b8c6 d2d4 e5d4 f3d4 f8c5 c1e3 c6d4 e3d4
+info depth 12 seldepth 17 multipv 1 score cp 40 upperbound nodes 20017 tbhits 0 pv e2e4 c7c5
+bestmove e2e4 ponder c7c5
 info string Network replica 1: Local memory.
-info depth 1 seldepth 2 multipv 1 score mate 1 nodes 15 tbhits 0 pv a1a8
-info depth 2 seldepth 2 multipv 1 score mate 1 nodes 30 tbhits 0 pv a1a8
-info depth 3 seldepth 2 multipv 1 score mate 1 nodes 45 tbhits 0 pv a1a8
-info depth 4 seldepth 2 multipv 1 score mate 1 nodes 60 tbhits 0 pv a1a8
-info depth 5 seldepth 2 multipv 1 score mate 1 nodes 75 tbhits 0 pv a1a8
-info depth 6 seldepth 2 multipv 1 score mate 1 nodes 90 tbhits 0 pv a1a8
+info depth 1 seldepth 3 multipv 1 score mate 1 nodes 23 tbhits 0 pv a1a8
+info depth 2 seldepth 2 multipv 1 score mate 1 nodes 38 tbhits 0 pv a1a8
+info depth 3 seldepth 2 multipv 1 score mate 1 nodes 53 tbhits 0 pv a1a8
+info depth 4 seldepth 2 multipv 1 score mate 1 nodes 68 tbhits 0 pv a1a8
+info depth 5 seldepth 2 multipv 1 score mate 1 nodes 83 tbhits 0 pv a1a8
+info depth 6 seldepth 2 multipv 1 score mate 1 nodes 98 tbhits 0 pv a1a8
 bestmove a1a8
 info string Network replica 1: Local memory.
-info depth 1 seldepth 2 multipv 1 score cp -2 nodes 5 tbhits 0 pv e4d5
-info depth 2 seldepth 3 multipv 1 score cp 21 nodes 45 tbhits 0 pv e4d5 e8e7
-info depth 3 seldepth 5 multipv 1 score cp 1 nodes 140 tbhits 0 pv e4d5 e8e7
-info depth 4 seldepth 6 multipv 1 score cp 4 nodes 255 tbhits 0 pv e4d5 e8d8
-info depth 5 seldepth 6 multipv 1 score cp 5 nodes 413 tbhits 0 pv e4d5 e8f8 e1d2
-info depth 6 seldepth 8 multipv 1 score cp 5 nodes 868 tbhits 0 pv e4d5 e8e7
+info depth 1 seldepth 3 multipv 1 score cp 21 nodes 10 tbhits 0 pv e4d5 e8d7
+info depth 2 seldepth 3 multipv 1 score cp 21 nodes 20 tbhits 0 pv e4d5 e8f8
+info depth 3 seldepth 4 multipv 1 score cp -1 nodes 99 tbhits 0 pv e4d5 e8f8 e1d1
+info depth 4 seldepth 6 multipv 1 score cp 3 nodes 332 tbhits 0 pv e4d5 e8f8 d5d6
+info depth 5 seldepth 7 multipv 1 score cp 4 nodes 442 tbhits 0 pv e4d5 e8d8 d5d6
+info depth 6 seldepth 8 multipv 1 score cp 6 nodes 756 tbhits 0 pv e4d5 e8e7
 bestmove e4d5 ponder e8e7

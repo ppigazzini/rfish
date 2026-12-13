@@ -59,11 +59,11 @@ Nodes searched  : 2039
 info string Network replica 1: Local memory.
 
 Position: 1/1 (8/8/8/4k3/8/8/4P3/4K3 w - - 0 1)
-info depth 1 seldepth 3 multipv 1 score cp -1 nodes 8 tbhits 0 pv e1f2
-bestmove e1f2
+info depth 1 seldepth 3 multipv 1 score cp 0 nodes 12 tbhits 0 pv e2e3 e5e4
+bestmove e2e3 ponder e5e4
 
 ===========================
-Nodes searched  : 8
+Nodes searched  : 12
 info string Network replica 1: Local memory.
 
 Position: 1/1 (8/8/8/4k3/8/8/4P3/4K3 w - - 0 1)

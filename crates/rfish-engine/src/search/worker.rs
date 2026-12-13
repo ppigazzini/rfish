@@ -2458,9 +2458,9 @@ impl SearchWorker {
 
                 // A transposition move about to drop into quiescence is given one ply, so
                 // a decisive score the table already knows is not thrown away at the
-                // horizon. So is every root move from the second iteration on, so a
-                // completed iteration never reports a PV one move long.
-                if (N::ROOT && self.root_depth >= 2)
+                // horizon. So is every root move, so a completed iteration never reports a
+                // PV one move long.
+                if N::ROOT
                     || (mv == tt_move
                         && ((is_valid(tt_value) && is_decisive(tt_value) && tt_depth > 0)
                             || tt_depth > 1))
@@ -3815,10 +3815,13 @@ mod tests {
     /// notice.
     #[test]
     fn the_node_count_matches_the_moves_made() {
-        let r = search_fen(START_FEN, 1);
-        // At depth one the root's twenty moves are made, plus whatever quiescence needs.
-        // The start position has no captures, so quiescence makes none.
-        assert_eq!(r.nodes, 20);
+        // One legal move, Kxg2, and it stalemates Black: the root makes one move and the
+        // child, searched a full ply as every root move is since upstream 4b89b17c5, has
+        // none to make. Counting nodes ENTERED would read 2. A position with more moves
+        // would also count whatever the first move's child makes, which the evaluation
+        // decides; this one leaves the child nothing to decide.
+        let r = search_fen("k7/8/P1N5/8/8/8/6q1/7K w - - 0 1", 1);
+        assert_eq!(r.nodes, 1);
     }
 
     #[test]
