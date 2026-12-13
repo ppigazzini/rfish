@@ -8,14 +8,15 @@ Golden: `Stockfish/src/evaluate.cpp`, `Stockfish/src/nnue/`.
 
 `cargo xtask nnue-check` drives rfish and a pristine upstream build over the same positions
 and compares the raw network output — the number upstream's `eval` prints as "internal
-units", with no material blend and no fifty-move damping on top. Every position in
-`tools/cases/eval.fens` matches **exactly**, including 60 reached by random legal play,
+units", with no material scaling and no fifty-move damping on top. Every position in
+`tools/cases/eval.fens` matches **exactly**, including the block reached by random legal play,
 which is what makes it a check on the feature indexing rather than on a list the port was
 written against.
 
-What is **not** done is upstream's per-move accumulator delta. "The accumulator is updated by
-diffing feature sets" describes what stands in its place, and "The measurement ledger" at the
-end of this page carries the gap to upstream and every attempt that failed to close it.
+The accumulator follows upstream's per-move delta, with a king-move delta and a refresh cache
+beside it. "The accumulator is updated by diffing feature sets" says which route runs when,
+and "The measurement ledger" at the end of this page carries the cost gap to upstream and
+every attempt that failed to close it.
 
 ## Shape
 
@@ -38,12 +39,11 @@ e-h), 1 with pawns on one half only, 2 with none; and whether either side has tw
 officers, pieces that are neither pawn nor king. Most keys never occur in a game, so the net
 stores fewer heads and carries its own table from each key to the head that answers it. The
 loader checks that table as upstream does -- every key falls back, in one hop, to a key that
-owns a head -- and `eval` prints one row per STORED head. The chosen head's output, scaled
-down, is the one raw score the blend below holds against the material count. There is no PSQT head: upstream's SFNNv17 (`a17c0ce28`) removed
-it, and with it the eight-bucket `i32` accumulator that every fold below used to carry beside
-the `i16` one. Upstream's SFNNv18 (`5c4cef0bf`) went from eight stacks to thirty-two, made
-every transformer weight `i8`, and dropped the LEB128 compression: each block in the file is
-plain little-endian now.
+owns a head -- and `eval` prints one row per STORED head. The chosen head's output, quantised
+so that 1.0 is 600, is the one raw score the scaling below adjusts by the material on the
+board. There is no PSQT head (upstream's SFNNv17, `a17c0ce28`), so the accumulator is the
+`i16` one alone; every transformer weight is `i8` and every block in the file plain
+little-endian, with no LEB128 compression (SFNNv18, `5c4cef0bf`).
 
 ## The three feature sets
 
@@ -57,7 +57,7 @@ reads a different column of weights.
 | `FullThreats` | 59808 | (attacker, from) attacking (attacked, to) |
 | `PP_3Wide` | 4560 | pairs of pawns within one file of each other |
 
-Three details that are easy to get subtly wrong, and that a wrong answer would not announce:
+Four details that are easy to get subtly wrong, and that a wrong answer would not announce:
 
 - **The king-piece bucket has TWO axes.** `K32H3` keys every index off the perspective's
   own king square and off its BLOCK — 2 while its opponent has a queen, else 1 while any
@@ -67,8 +67,8 @@ Three details that are easy to get subtly wrong, and that a wrong answer would n
   an index within it, upstream's `psq_weights(block)`. The ply stack stamps both axes, the
   roll-forward refuses a chain that crosses either, and both caches below hold one slot per
   (block, king square).
-- **All three sets share one orientation**, since SFNNv19: each mirrors so the king lands on
-  the **e-h** files. Before it, `FullThreats` and `PP_3Wide` mirrored the opposite way.
+- **All three sets share one orientation**, upstream's `OrientTBL` (`ORIENT` in
+  `features.rs`): each mirrors so the king lands on the **e-h** files.
 - **Threat indices are ranked within the EMPTY-BOARD attack set**, not the occupancy-aware
   one. Which attacks *exist* depends on occupancy; where each sits in the numbering does not.
 - **Same-kind threats are recorded once.** Two pieces of one kind attacking each other are
@@ -76,48 +76,59 @@ Three details that are easy to get subtly wrong, and that a wrong answer would n
   excluded outright, because that relationship is `PP_3Wide`'s job.
 
 The threat and pawn-pair sets share one weight array, with the pawn-pair block starting at
-the threat set's dimension count. That is why `PP_INDEX_BASE == THREAT_DIMENSIONS`, and a
-test asserts it rather than trusting the two constants to stay in step.
+the threat set's dimension count. That is why `PP_INDEX_BASE` is defined as
+`THREAT_DIMENSIONS`, and `TpIndex::pawn_pair` is the one constructor that adds it.
 
 ## The accumulator is updated by diffing feature sets
 
-Upstream patches the accumulator from a per-move delta: `do_move` records which features a
-move creates and destroys, and the accumulator applies exactly those. That needs the board
-zone to derive a threat delta from the move's geometry — several hundred lines of dense case
-analysis.
+The accumulator is a *sum over the active set*, so any two positions' accumulators differ by
+exactly the set difference of their features, and applying a feature is the expensive part —
+each touches 1024 weights. `FeatureTransformer::transform` reaches each perspective's
+accumulator by one of three routes, and only the last builds a feature set:
 
-**rfish takes a different route to the same place.** The accumulator is a *sum over the
-active set*, so any two positions' accumulators differ by exactly the set difference of their
-features. Recomputing the active set is cheap — it is bitboard work — while applying a
-feature is expensive, because each touches 1024 weights. So rfish recomputes the SET and
-diffs it against the last one, then applies only what changed.
+- **Roll forward, upstream's per-move delta.** The search's `do_move` records each hop's
+  threat and pawn-pair changes into its ply's `PlySlot` (`EvalScratch::record`,
+  `record_threats`), one slot per ply as upstream's `AccumulatorStack` keeps.
+  `rollforward_base` walks back, through recorded hops only and at most `HOP_CAP` of them, to
+  the nearest computed ancestor over a chain that never leaves the bucket — king square and
+  K32H3 block — and `roll_forward` materialises every ply on the way: a diff of each hop's two
+  boards for the king-piece half, the hop's records for the threat half.
+- **The king-move delta, upstream's hybrid update.** When the nearest computed ancestor,
+  within `HYBRID_HOP_CAP` hops, has its king on another square in the same file half and the
+  same block, `hybrid` swaps the king-piece half out through `EvalScratch::ka_cache` — one
+  king-piece-only slot per (block, king square) — and keeps the ancestor's threat rows,
+  applying the hops' records to them.
+- **A refresh, by diffing sets.** Anything else — a king crossing the d/e boundary, a change
+  of block, a chain past the cap, a search that jumped — rebuilds the active set through
+  `active_sets` and diffs it against the refresh cache's entry for the bucket
+  (`EvalScratch::cache`). With no entry the old set is empty, so the "diff" is every feature
+  and the from-scratch path is the same code, not a second implementation.
 
-Three things that buys:
+Two of upstream's routes are not taken: the walk that advances both perspectives in one pass
+(`forward_update_incremental_both`), and the hybrid across a change of block, which rfish
+refuses on its own measurement (`61a0b8e`). Neither changes a value.
 
-- **Correct by construction rather than by case analysis.** There is no delta logic to get
-  wrong. The from-scratch path is not a separate implementation either: with no cached state
-  the old set is empty, so the "diff" is every feature and one code path serves both.
-- **No king-bucket cache.** The case upstream needs one for — a king move invalidating every
-  king-piece feature — is simply a large diff.
-- **No blocker.** It does not wait on the board zone.
+**`nnue-check` sees only the refresh.** It evaluates at ply zero from a fresh scratch, so the
+roll-forward and the king-move delta are held to upstream by `signature` and by the tests in
+`transformer.rs` that reach one state by every route.
 
-Measured, on the bench at depth 11, three runs each, comparing CPU time because the machine
-was contended:
+Diffing a refresh against the cached set rather than recomputing from scratch was measured at
+`97b244c`, when it was the only route: the bench at depth 11, three runs each, CPU time
+because the machine was contended.
 
 | | user time |
 |---|---|
 | recomputed from scratch | 31.34 / 31.58 / 30.80 s |
 | diffed | 21.35 / 20.29 / 21.23 s |
 
-**A 1.48× speedup, with the node count bit-identical** — the same 1 240 003 nodes, which is
-what proves the evaluation did not change, and `cargo xtask nnue-check` still matches
-upstream on every position it carries.
+**A 1.48× speedup at a bit-identical node count**, which is what showed the evaluation did not
+change.
 
-Applying the diff is one sweep of the accumulator, not one per changed feature: the merge
-walk collects what changed and a tiled fold applies the whole collection, so the accumulator
-is read once and written once however many rows go into it. That is the shape of upstream's
-`update_accumulator_incremental`, and it is safe here for a reason worth stating — the
-accumulator is wrapping `i16`, which is associative and commutative under the additions
+Applying a diff is one sweep of the accumulator, not one per changed feature: the membership
+walk (`collect_diff`) collects what changed and a tiled fold applies the whole collection, so
+the accumulator is read once and written once however many rows go into it. That is the shape
+of upstream's `update_accumulator_incremental`, and it is safe here for a reason worth stating
+— the accumulator is wrapping `i16`, which is associative and commutative under the additions
 applied, so collecting before applying cannot change a value.
 
 ## From network output to a search value
@@ -134,12 +145,11 @@ let v = v - (v * pos.rule50_count() / 189).get();
 v.clamp(VALUE_TB_LOSS_IN_MAX_PLY + 1, VALUE_TB_WIN_IN_MAX_PLY - 1)
 ```
 
-Each line is doing something specific, and none of them is a scale factor:
+Each line is doing something specific:
 
 - **The material scale is a multiplier in `i64`, truncated once.** It is upstream's rounding:
-  upstream writes `v += material * v / 90649`, the same quotient because `material` is never
-  negative, and reordering the division moves a boundary and with it the node count. Upstream
-  blended the network with a material-lead term here until 88337401b removed it.
+  upstream writes `v += i64(material) * v / 90649`, the same quotient because `material` is
+  never negative, and reordering the division moves a boundary and with it the node count.
 - **The fifty-move damping pulls the score toward zero as the halfmove clock runs.** An
   advantage that cannot be converted before the rule draws the game is not worth its nominal
   value. This one is applied to the classical fallback too, because it is a fact about the
@@ -148,20 +158,19 @@ Each line is doing something specific, and none of them is a scale factor:
   be mistaken for a tablebase verdict or a mate; those are three distinct kinds of score and
   [engine-search.md](engine-search.md) keeps them that way.
 
-**The two heads are summed in `Network::evaluate` and nowhere else.** `Add<Value>` between
-them is deliberately absent, so the one place where two components become one score is
-written out rather than falling out of an operator — see
-[type-design.md](type-design.md).
+**The raw score is one head's output, and it enters the score domain once.**
+`Network::evaluate` wraps the chosen stack's `propagate` in `Value::new`, and `Value` has no
+`Add<Value>`, so a second component summed into it would have to say so at the line that
+does it — see [type-design.md](type-design.md).
 
-`cargo xtask nnue-check` compares the raw network output, **above** this blend. That is the
-right boundary for it: the blend is arithmetic on integers this repository can read off the
+`cargo xtask nnue-check` compares the raw network output, **above** this scaling. That is the
+right boundary for it: the scaling is arithmetic on integers this repository can read off the
 source, while the feature indexing behind the raw score is where a port goes silently wrong.
-`eval` prints the blended value too, as its final line, and `golden-audit` holds that line to
+`eval` prints the scaled value too, as its final line, and `golden-audit` holds that line to
 upstream's through `tools/eval.golden`.
 
-`is_material_draw` sits beside this and is not part of it — king against king and the lone
-minors are dead draws whatever any network says, so the search answers them without an
-evaluation at all.
+`is_material_draw` sits beside this and is not part of it, and nothing in the engine calls it:
+the search ends a node on `Position::is_draw` alone, as upstream's does.
 
 ## The quantisation is the specification
 
@@ -177,7 +186,8 @@ changes rather than rounding conveniences:
   compensates**, which is why it cannot be "corrected".
 - A skip connection adds `fc_0[30] - fc_0[31]` straight to the output. Dropping it costs the
   network its linear term.
-- The final scale is `fwd × 600 × 16 / (128 × 2⁶ × 2)`, in `i64`, truncating toward zero.
+- The final scale is `fwd × 600 / (128 × 2⁶ × 2)`, in `i64`, truncating toward zero: 1.0 in
+  the hidden layers' quantisation becomes 600.
 
 ## No intrinsics, and one nightly feature
 
@@ -185,7 +195,7 @@ Upstream's kernels are hand-vectorised behind one `#if` per instruction set. Eve
 `std::arch` intrinsic is an `unsafe fn`, so that route is closed here whatever it would buy.
 `std::simd` is not: it is safe, needs no `unsafe` block, and leaves `cargo xtask unsafe-lint`
 asserting exactly what it always did. That is what the dated nightly pin in
-`rust-toolchain.toml` was bought for, and `eval/nnue/layers.rs` and `eval/nnue/transformer.rs`
+`rust-toolchain.toml` was bought for, and `eval/nnue/layers.rs` and `eval/nnue/features.rs`
 are where it is spent.
 
 **Which kernels are written in it is a measurement, not a policy.** Where an ordinary loop
@@ -204,93 +214,49 @@ so a saturation that behaves differently at one width is a divergence `signature
 ## Loading the net, and the axis every gate subtracts
 
 **`cargo xtask perf-budget` subtracts a `quit`-only profile, so no number on this page above
-this line includes the net load.** It is not small: startup was **1,281M instructions against
-a 1,524M search**, so a `bench` spent nearly half its instructions before it searched a node.
-Measure it with the profile the budget subtracts:
+this line includes the net load.** It is not small, and it is gated rather than only
+subtracted: `perf-budget` prints the startup count beside the search's on every run, and
+`STARTUP_TOLERANCE` in `crates/xtask/src/perf.rs` is how far it may move. Measure it with the
+profile the budget subtracts:
 
 ```sh
 cd resources && echo quit | valgrind --tool=callgrind --callgrind-out-file=/dev/null \
     --cache-sim=no ../target/release/stockfish 2>&1 | grep "I *refs"
-/usr/bin/time -f "%e s  %M KB peak" sh -c 'echo quit | ./stockfish > /dev/null'
+/usr/bin/time -f "%e s  %M KB peak" sh -c 'echo quit | ../target/release/stockfish > /dev/null'
 ```
 
-| | startup Ir | peak RSS |
-|---|---:|---:|
-| before | 1,281,194,773 | 253,344 KB |
-| the LEB128 decode, into the destination width | 1,156,853,329 | 190,208 KB |
-| **the magic search, sliced to its own guard** | **1,063,324,214** | 190,200 KB |
-| the slider's rays decided at compile time | **1,024,945,506** | 190,200 KB |
+**The file is plain little-endian, and the bound is the architecture.** `Network::load` reads
+every block through `NetReader` into a destination whose length the layer shapes fix, never a
+length read from the file, so a short file is a short read and becomes `NetError::Truncated`.
+The two counts the file does carry are bounded before use — the description's length at
+`1 << 16`, the stored-head count at `LAYER_STACKS` — and bytes left after the last stack are
+`TrailingData`, as upstream requires. Each block is read whole into a byte buffer and then
+converted, so the load's transient peak is one block above the resident weights.
 
-**−20.0% overall, and −63 MiB.** The first two rows were the same defect — a runtime-length
-slice reached by a composite index, which is
-[docs/idiomatic-rust.md](idiomatic-rust.md) §18.1's shape in its second and third zones.
-
-**The fourth row is the one that had no gate until it did.** Startup was measured, subtracted,
-printed and never judged, so nothing decided whether it could move; the axis added to
-`perf-budget` and `budget-ab` gates it now, and its FIRST run found this. `build_magics` took
+**`build_magics` is the other half of startup, and the shape it was found in recurs.** It took
 its four ray directions as an argument, so one non-generic instantiation served both the rook
-and the bishop and every ray step loaded a direction that both call sites pass as a `const`:
-−28,659,951 Ir at `avx2` and −27,929,385 at `sse41`, 2.72% and 2.94%, with the search figure
-flat and 172,793 nodes on both sides of both runs. Two tiers, same sign, same magnitude — the
-shape a deleted-work change has. `../Stockfish refish` files the pattern as P7 and its tell is
-what found it: **the callee survives in the profile as ONE symbol however literal every call
-site looks.**
-
-What is left on this axis, in order: the net reader at ~624M and the magic build at ~270M are
-87% of what remains, and 98.4M of the whole bench process is `memset` whose allocator is not
-yet established — see [references.md](references.md).
-
-- `leb128_i16` decoded into a `vec![0i32; out.len()]` and narrowed afterwards. On the main
-  weight block that is 23,068,672 entries — 92 MiB, allocated and page-faulted to be read once.
-  It also tested `i == out.len()` once per BYTE where a value takes one or two, and reached the
-  destination through a bounds-tested `out[i]`. Walking `out.iter_mut()` and pulling bytes from
-  an iterator fixes all three.
-- `build_magics` indexed four runtime-length slices per iteration of a loop whose real work is
-  a multiply and a shift, and 70.2M of it was `core::slice::index`. Its own `idx >= size` guard
-  was already there — reslicing `table` and `epoch` to exactly `size` is what let LLVM use it.
+and the bishop and every ray step loaded a direction that both call sites pass as a `const`;
+`build_magics::<ROOK>` decides them at compile time. Measured at `1757dd3`: −28,659,951 Ir at
+`avx2` and −27,929,385 at `sse41`, 2.72% and 2.94% of startup, with the search figure flat and
+172,793 nodes on both sides of both runs. Two tiers, same sign, same magnitude — the shape a
+deleted-work change has. `../Stockfish refish` files the pattern as P7 and its tell is what
+found it: **the callee survives in the profile as ONE symbol however literal every call site
+looks.** The same function reslices `table` and `epoch` to exactly `size` once per square, so
+its own `idx >= size` guard proves every index under it and LLVM drops the bounds tests —
+[docs/idiomatic-rust.md](idiomatic-rust.md) §18.1's shape.
 
 **What rfish cannot do here, and it is the constraint working as intended:** ../mcfish loads
 by `mmap` and records loading in a fifth of upstream's cycles because of it. `mmap` is behind
 an `unsafe fn`, every crate wrapping it is `unsafe` internally, and the engine crate has zero
-dependencies under `forbid(unsafe_code)`. The comparison rfish's decode has to win is against
-upstream's own `read_leb_128`, not against a memory map.
-
-One thing remains and it is blocked rather than undone: the compressed block is still
-materialised whole, because streaming it needs a refill test per byte and the falsified row
-in §18.10 is the measurement saying a per-byte refill costs more than the allocation.
-
-**The block's declared length is a HINT, and the bound is the file.** It is a `u32` read
-straight out of the net, so a twenty-two byte file claiming `0xFFFFFFFF` used to reserve four
-gibibytes before discovering there was nothing to read into it — upstream's `network.cpp:304`
-defect at a second site, the description length one zone over having already been bounded at
-`1 << 16`. `take` stops at the declared count and `read_to_end` stops at end-of-input, so a
-short file is a short read and becomes `Truncated`. `MAX_BLOCK_HINT` caps what may be
-reserved up front at 64 MiB, which clears the largest block a shipped net carries — the
-feature transformer's 23,068,672 weights at about 1.28 bytes each — so the common case is
-still one allocation. It is a hint and not a maximum: a larger legitimate block still reads,
-growing as it goes, and a test pins that distinction so the bound cannot quietly become a
-maximum net size that fails the next architecture with the wrong error.
-
-It costs nothing. Same recipe both sides — profiling build at `avx2`, `isready` then `quit`
-under callgrind, run from `resources/`:
-
-| | startup Ir | peak RSS |
-|---|---:|---:|
-| `vec![0u8; byte_count]`, believing the header | 1,077,610,558 | 217,604 KB |
-| **bounded against the file** | **1,077,404,501** | 217,536–217,676 KB |
-
-**The RSS is unmoved, and that is the interesting half.** `vec![0u8; n]` at this size is
-`alloc_zeroed`, which takes its zeroes from fresh `mmap` pages rather than from a `memset`,
-so there was never a zeroing pass to save — an earlier reading of a 26 MiB drop compared a
-default-arch binary against an `avx2` one and is withdrawn. The −206,057 instructions are the
-allocation path, not the fill. A safety bound that reads as if it should cost something and
-measures at the null floor is worth recording as exactly that.
+dependencies under `forbid(unsafe_code)`. The comparison rfish's reader has to win is against
+upstream's own `read_little_endian`, not against a memory map.
 
 ## The net is a runtime input, never embedded
 
 `cargo xtask net` fetches it into `resources/`. The engine looks in the working directory,
-then `resources/`, then beside the executable — which is why every gate runs it from
-`resources/`.
+then `resources/`, then beside the executable and in a `resources/` there
+(`nnue::search_paths`) — which is why every gate runs it from `resources/`. The default name
+is `nnue::DEFAULT_NET`, and `cargo xtask net` reads it from there.
 
 **A missing net is not an error**, but it is a different engine. `evaluate` falls back to
 [`classical`](../crates/rfish-engine/src/eval/classical.rs) and the engine says so on
@@ -304,8 +270,8 @@ number looks entirely plausible.
 ## The classical term is not a feature
 
 Do not tune it. Do not extend it. Do not let it acquire callers NNUE will not satisfy. It
-exists so the engine starts and plays without a 90 MiB download, and so every gate above the
-evaluation can run without one.
+exists so the engine starts and plays without the network download, and so every gate above
+the evaluation can run without one.
 
 Two properties it does have to hold, because the search depends on them: **antisymmetry** (a
 position and its colour-flipped mirror score the same from each mover's point of view — the
@@ -322,11 +288,13 @@ about the week. [writing.md](writing.md) names both pages where it forbids histo
 shipped prose.
 
 Read it before proposing a change to the accumulator. The rows are the numbers any further
-attempt has to beat, and the falsified ones are the attempts already made.
+attempt has to beat, and the falsified ones are the attempts already made. "At HEAD" and "now"
+below mean the tree of the commit that recorded the row, not this one; the description above
+the ledger is what holds for the current tree.
 
 ### One slot, not a stack — measured
 
-The cache is a SINGLE slot holding the last position evaluated anywhere, not one slot per
+The cache was a SINGLE slot holding the last position evaluated anywhere, not one slot per
 ply. Upstream keeps a stack and always updates a child from its parent, so its diff is
 always one move's worth; the obvious inference is that rfish should too, and it was tried:
 `EvalScratch` grew a `Vec<Option<Cached>>` indexed by ply, `evaluate` took a ply, and the
@@ -346,6 +314,10 @@ is needed. That version is also worse — **3,528M to 3,806M**. Two independent 
 losing says the effect is real and not an artefact of either: the single slot holds the
 parent on the descent, which is the common case, and the stack pays to touch two 4 KiB
 accumulators per evaluation where the slot touches one. Do not re-derive this a third time.
+
+**Withdrawn.** Both attempts rebuilt the feature set on every evaluation; "The 2024
+refactor" below measured the stack with a delta path that builds none, and it won. The
+accumulator is a slot per ply.
 
 ### What the gap is now
 
@@ -608,8 +580,8 @@ sits at 1.001. The constraint is not what costs 827M instructions.
 **What costs them is the accumulator design, and the siblings say so in their source.**
 ../zfish implements `update_accumulator_incremental_both` and `update_accumulator_hybrid`
 against a `DirtyPiece`; ../mcfish carries a seven-byte packed `NnueDirtyPiece`. Both do
-upstream's per-move delta. rfish rebuilds both feature sets every evaluation and diffs them,
-and it is the only port of the three that does.
+upstream's per-move delta. rfish rebuilt both feature sets every evaluation and diffed them,
+the only port of the three that did.
 
 **Do not read the sibling ports as evidence that a portable kernel reaches upstream's affine
 layer.** ../mcfish's accumulator row ops are portable vector extensions, but every x86 tier of
@@ -802,7 +774,8 @@ So the per-move delta is not blocked on effort or on the board zone — both are
 — it is blocked on the accumulator architecture this port chose, and that architecture wins on its own
 measurement. **The board-zone half is kept** (`board/threats.rs`, `do_move_recording`) with
 its differential tests: it is the expensive, error-prone part, it is proven correct, and
-anything that revisits this needs it. Nothing calls it.
+anything that revisits this needs it. Nothing called it until the per-ply delta in "The 2024
+refactor" below put it in `SearchWorker::do_move`.
 
 ### The ablation that reframes all of the above
 
@@ -823,12 +796,12 @@ architecture 7.1% DEARER than its rebuild. Same design, opposite sign, a 33-poin
 **The recording was never the variable.** 53.9M there and 85.7M here sit in the same band as
 upstream's ~65M. What differs is what the delta gets to SKIP. ../zfish applies its dirty
 records straight into accumulator rows and materialises a feature set only on a refresh.
-rfish's threat and pawn-pair sets are a materialised `Vec<u32>` that `diff_apply` needs as the
-"old" side, so even on the delta path it must build the child's set to leave one behind for
-the next ply — it pays the rebuild's dominant cost either way and is left contesting the fold
-alone. That is why the rows above move by tens of millions when the prize is in the hundreds,
-and why multi-hop could not rescue it: multi-hop buys more hops, and the cost that cannot be
-escaped is per-ply set derivation.
+rfish's threat and pawn-pair sets were a materialised `Vec<u32>` that `diff_apply` needed as
+the "old" side, so even on the delta path it had to build the child's set to leave one behind
+for the next ply — it paid the rebuild's dominant cost either way and was left contesting the
+fold alone. That is why the rows above move by tens of millions when the prize is in the
+hundreds, and why multi-hop could not rescue it: multi-hop buys more hops, and the cost that
+cannot be escaped is per-ply set derivation.
 
 **What the set construction actually costs here, measured.** `threat_active` and
 `pawn_pair_active` inline wholly into `transform`, so callgrind attributes them by SOURCE FILE
@@ -913,20 +886,23 @@ swapping one half out and leaving the other in place:
 
 The biases cancel to exactly one copy, which is the property that makes the three-way sum an
 accumulator rather than a difference; the chain's own threat records then turn
-`threats(ancestor)` into `threats(this position)`. This is upstream's
-`update_accumulator_hybrid` and ../mcfish's `nnue_acc_apply_hybrid_delta`.
+`threats(ancestor)` into `threats(this position)`. This is upstream's hybrid update —
+`update_accumulator_hybrid` when it was built, `AccumulatorStack::try_hybrid_update` at the
+pin — and ../mcfish's `nnue_acc_apply_hybrid_delta`.
 
 Both cache reads share the K32H3 block, and a king move that changes it — a king taking the
-last queen — is refused here and refreshes, which is upstream's guard. The derivation would hold across the
-change — `a` and `b` read their own slots — and that route was built: it served a pawn taking
-the queen and a promotion as well, and it measured DEARER than the refresh it replaced.
-Refusing it was **−0.1367%** at avx2 and **−0.4775%** at sse41 on `bench 16 1 8`, bit-exact,
-measured under K32Q2's queen state.
+last queen — is refused here and refreshes. That was upstream's guard until `d1579d706`, and
+the pin takes the change as a hybrid. The derivation would hold across the change — `a` and
+`b` read their own slots — and that route was built: it served a pawn taking the queen and a
+promotion as well, and it measured DEARER than the refresh it replaced. Refusing it was
+**−0.1367%** at avx2 and **−0.4775%** at sse41 on `bench 16 1 8`, bit-exact, measured under
+K32Q2's queen state; re-measured against `d1579d706` in `61a0b8e`, lifting it read avx2
+−0.0289% and sse41 +0.1327% on `budget-ab`, and it stays refused.
 
 **It needs a second cache, and that is the part that is a redesign rather than an edit.** The
 king-piece terms have to exist WITHOUT threat rows mixed in, and the refresh cache cannot
 supply them: its entries are whole accumulators and the two halves cannot be separated once
-summed. `EvalScratch::ka_cache` is upstream's `AccumulatorCaches::Cache` — 192 slots per
+summed. `EvalScratch::ka_cache` is upstream's `AccumulatorCaches` — 192 slots per
 perspective, one per (block, king square), holding the biases plus the K32H3 rows,
 updated by board diff exactly as the refresh cache is.
 
@@ -1011,7 +987,7 @@ written in.
 
 ### The pairwise product was walking three runtime-length slices
 
-`Side::acc` is a `Vec<i16>` and `EvalScratch::transformed` an `Aligned<u8>`, so neither carries
+`Side::acc` was a `Vec<i16>` and `EvalScratch::transformed` an `Aligned<u8>`, so neither carried
 its length past the borrow that splits them, and the pairwise product at the tail of
 [`FeatureTransformer::transform`] walked all three through zipped iterators. The body was
 already good — twenty instructions per thirty-two outputs — but LLVM wrapped it in a
@@ -1056,6 +1032,8 @@ alignment, since sixteen bytes is all the fold needs — the avx2 fold ran on `x
 run on `ymm`, and `bench 16 1 8` went 1,505,457,814 to **1,834,100,765, +328.6M, +21.8%**. LLVM
 does not widen adjacent explicit vectors back up. Explicit vectors buy the alignment and cost
 the autovectoriser's freedom to pick the width, so the width has to be named per tier.
+SFNNv18 made the king-piece rows `i8` too, so `FeatureTransformer::weights` is an `Aligned<i8>`
+and the `Simd<i16, LANE>` storage went with the `i16` rows.
 
 ### Falsified this round, with numbers
 
@@ -1159,9 +1137,9 @@ because being small is what stopped the vectoriser caring.
 
 ### Falsified, with numbers
 
-**A `Box<[i16; L1]>` accumulator is 6.1M WORSE.** `Side::acc` is a `Vec<i16>`, so the fold's
-tile loop has a runtime chunk count where it is always exactly eight, every `src_rows[t]`
-carries a bounds test, and each computation calls `resize(L1, 0)` to restate what the type
+**A `Box<[i16; L1]>` accumulator is 6.1M WORSE.** `Side::acc` was a `Vec<i16>`, so the fold's
+tile loop had a runtime chunk count where it is always exactly eight, every `src_rows[t]`
+carried a bounds test, and each computation called `resize(L1, 0)` to restate what the type
 already says. Fixing all three at once moved `bench 16 1 8` at avx2 from 1,592.2M to 1,598.3M
 at an identical node count. Fully unrolling a loop that was already eight tiles of
 register-resident work buys nothing and costs code size, which is the counter this port is
@@ -1396,10 +1374,10 @@ on one side of a differential is not a measurement; it is a subsidy.**
 **The first row is the trap, and this page published its ancestor for a long time.** Upstream
 maintains the threat feature set inside `do_move`, writing a `DirtyThreats` that
 `nnue/nnue_accumulator.cpp` reads and that NOTHING else reads. Under a material evaluation
-nobody reads it at all — so leaving it in charges upstream for NNUE bookkeeping while rfish,
-which recomputes threats inside its evaluation, is charged for none. Compiling it out leaves
-both sides doing the same work, and the node count is unchanged either way, which is what
-proves the scan was dead rather than load-bearing.
+nobody reads it at all — so leaving it in charged upstream for NNUE bookkeeping while rfish,
+which then recomputed threats inside its evaluation, was charged for none. Compiling it out
+leaves both sides doing the same work, and the node count is unchanged either way, which is
+what proves the scan was dead rather than load-bearing.
 
 **That row was reachable from the harness until `patch_out_threat_scan` existed, and it was
 reached.** `cargo xtask oracle --spine` patched only `Eval::evaluate`, so a spine oracle built
@@ -1531,8 +1509,10 @@ above). The spine runs a material evaluation and never touches a weight table, s
 counters say nothing whatever about them. The structures agree: the TT `Cluster` is 32 bytes at
 `repr(align(32))`, matching upstream's `static_assert(sizeof(Cluster) == 32)`; the history rows
 carry `repr(align(64))` through `Line<T>` after the flat `Box<[i16]>` skew was found and fixed;
-`CorrectionHistory`'s rows are sixteen bytes and so cannot straddle a line. Do not spend a
-session re-aligning these.
+`CorrectionHistory`'s rows were sixteen bytes and so could not straddle a line. At the pin a
+row is one ten-byte `CorrectionBundle` (upstream `20584a026` and `7f531dcd9`), which can
+straddle one, and that layout has not been measured on this axis. Do not spend a session
+re-aligning the other two.
 
 What is left is code size and prediction. `I1mr` at 2.047 is the bill for the unrollings that
 closed the indirect-branch gap — and `ILmr` at 0.259 says those misses are served from L2
@@ -1556,23 +1536,25 @@ The differential evaluation gate, and the one that says the NNUE port is a PORT 
 an approximation. It drives rfish and a pristine upstream build over the same positions and
 compares the RAW network output — the number upstream's `eval` prints as "internal units".
 
-Comparing final evaluations would not do: the material blend and the fifty-move damping sit
-on top and would mask a forward-pass error.
+Comparing final evaluations would not do: the material scaling and the fifty-move damping
+sit on top and would mask a forward-pass error.
 
-It needs two things a fresh clone does not have — the 90 MiB net (`cargo xtask net`) and an
-upstream binary (`cd ../Stockfish/src && make -j build ARCH=x86-64-avx2`) — and reports
-SKIPPED for either. **It is deliberately not a CI step**: a gate that can only skip in CI
-teaches contributors to ignore a skip. `parity` names it when it could not run.
+It needs two things a fresh clone does not have — the net (`cargo xtask net`) and the
+pristine upstream oracle at the pin (`tools/upstream/upstream_oracle.sh`) — and reports
+SKIPPED for either. **It is deliberately not a step in the push lanes** of `rfish_parity.yml`:
+a gate that can only skip there teaches contributors to ignore a skip. The scheduled
+`fidelity` job in `rfish_upstream_check.yml` builds the oracle and runs it, and `parity` names
+it when it could not run.
 
 Positions in check are excluded, because upstream's `eval` refuses to score one — and so does
 rfish's, for the same reason and so the two emit the same number of lines.
 
-**Both differential gates drive ONE engine invocation for the whole battery.** A spawn per
-position reloads the 90 MiB network every time; batching took `nnue-check` from minutes to
-three seconds and `tb` from minutes to six. A gate that takes five minutes is a gate people
-skip, which makes it worth no more than one that does not exist.
+**Both differential gates, `nnue-check` and `tb`, drive ONE engine invocation per side for
+the whole battery.** A spawn per position reloads the whole network every time, and a gate
+that takes minutes is a gate people skip, which makes it worth no more than one that does not
+exist.
 
-The batching also made a real difference visible that the per-position form had hidden: it
-compares the two engines' line COUNTS, and rfish was answering two positions upstream
-declined.
+A batch is held to its line COUNT before any value is compared: when the two engines
+answered a different number of positions the gate fails, because one engine answering a
+position the other declines would otherwise shift every later comparison by one.
 
