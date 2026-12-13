@@ -1217,13 +1217,16 @@ impl SearchWorker {
                 // the rest of the tree is searched. The PREVIOUS score, because a fail low
                 // leaves a later `MultiPV` line's current one at -VALUE_INFINITE, which would
                 // otherwise read as a mate to hunt; for the first line the two are equal here.
-                // A root in the tablebases with a decisive result hunts from the start
-                // (upstream bd7666cf4): a DTZ-ranked win never reaches the bar early, where a
-                // WDL-only one does through its in-search probes.
+                // A root in the tablebases is decided by its TB score alone: a decisive
+                // result hunts from the start (upstream bd7666cf4, 99b07a083), as a DTZ-ranked
+                // win never reaches the bar early where a WDL-only one does through its
+                // in-search probes.
                 let previous = self.root_moves[pv_idx].previous_score;
-                self.seek_mate = (previous != -VALUE_INFINITE
-                    && previous.abs() >= seek_mate_threshold)
-                    || (self.root_in_tb && is_decisive(self.root_moves[pv_idx].tb_score));
+                self.seek_mate = if self.root_in_tb {
+                    is_decisive(self.root_moves[pv_idx].tb_score)
+                } else {
+                    previous != -VALUE_INFINITE && previous.abs() >= seek_mate_threshold
+                };
 
                 let mut failed_high_cnt = 0i32;
                 loop {
