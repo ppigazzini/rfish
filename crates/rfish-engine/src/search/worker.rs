@@ -2554,7 +2554,9 @@ impl SearchWorker {
                 prev_sq,
                 &quiets_searched[..n_quiets],
                 &captures_searched[..n_captures],
-                depth,
+                // A best value the static evaluation did not foresee is stronger evidence,
+                // so the histories are updated as if from one ply deeper.
+                depth + i32::from(!in_check && self.stack[si.index()].static_eval <= best_value),
                 tt_move,
                 mp.threats(&self.pos),
             );
