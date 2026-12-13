@@ -2305,86 +2305,91 @@ impl SearchWorker {
             // Step 18. Compute the late-move reduction, which a negative `r` turns into an
             // extension. Applied below, after every term has been accumulated.
 
-            // A node the table considers important is worth a fuller look once it has been
-            // reached, which is why this undoes more than the pre-move increase added.
-            if self.stack[si.index()].tt_pv {
-                r -= 3188
-                    + i32::from(N::PV) * 986
-                    + i32::from(is_valid(tt_value) && tt_value > alpha) * 889
-                    + i32::from(tt_depth >= depth) * (834 + i32::from(cut_node.is_cut()) * 933);
-            }
+            // At depth 1 in a non-PV node every move goes straight to quiescence whatever
+            // `r` comes to, and quiescence never reads this ply's stat score, so none of
+            // the adjustments below can matter there (upstream 39a2bc72f).
+            if N::PV || depth > 1 {
+                // A node the table considers important is worth a fuller look once it has been
+                // reached, which is why this undoes more than the pre-move increase added.
+                if self.stack[si.index()].tt_pv {
+                    r -= 3188
+                        + i32::from(N::PV) * 986
+                        + i32::from(is_valid(tt_value) && tt_value > alpha) * 889
+                        + i32::from(tt_depth >= depth) * (834 + i32::from(cut_node.is_cut()) * 933);
+                }
 
-            r += 696;
-            r -= move_count * 70;
-            r -= correction_value.abs() / 25622;
+                r += 696;
+                r -= move_count * 70;
+                r -= correction_value.abs() / 25622;
 
-            if cut_node.is_cut() {
-                r += 4267 + 1031 * i32::from(tt_move.is_none());
-            }
-            if tt_capture {
-                r += 1057;
-            }
+                if cut_node.is_cut() {
+                    r += 4267 + 1031 * i32::from(tt_move.is_none());
+                }
+                if tt_capture {
+                    r += 1057;
+                }
 
-            // A child that has already produced several cutoffs is an easy node; its
-            // siblings can afford to be looked at less carefully.
-            if self.stack[si.next().index()].cutoff_count > 1 {
-                r += 257
-                    + 1061 * i32::from(self.stack[si.next().index()].cutoff_count > 2)
-                    + 1154 * i32::from(all_node);
-            } else if mv == tt_move {
-                r -= 1909;
-            }
+                // A child that has already produced several cutoffs is an easy node; its
+                // siblings can afford to be looked at less carefully.
+                if self.stack[si.next().index()].cutoff_count > 1 {
+                    r += 257
+                        + 1061 * i32::from(self.stack[si.next().index()].cutoff_count > 2)
+                        + 1154 * i32::from(all_node);
+                } else if mv == tt_move {
+                    r -= 1909;
+                }
 
-            self.stack[si.index()].stat_score = if capture {
-                let captured = self.pos.captured_piece();
-                // A signed division over the whole sum: the capture history can be negative,
-                // so neither term may be shifted on its own.
-                (973 * piece_value(captured).get()
-                    + 124
-                        * self.histories.captures.get(
-                            moved_piece,
-                            mv.to(),
-                            self.stack[si.index()].capture_to_attacked,
-                            captured.piece_type(),
-                        ))
-                    / 128
-            } else {
-                (2236 * self.histories.main.get(us, mv.raw())
-                    + 1160
-                        * self.histories.continuation.get(
-                            self.stack[si.back(1).index()].continuation,
-                            moved_piece,
-                            mv.to(),
-                        )
-                    + 1082
-                        * self.histories.continuation.get(
-                            self.stack[si.back(2).index()].continuation,
-                            moved_piece,
-                            mv.to(),
-                        ))
-                    / 1024
-            };
+                self.stack[si.index()].stat_score = if capture {
+                    let captured = self.pos.captured_piece();
+                    // A signed division over the whole sum: the capture history can be negative,
+                    // so neither term may be shifted on its own.
+                    (973 * piece_value(captured).get()
+                        + 124
+                            * self.histories.captures.get(
+                                moved_piece,
+                                mv.to(),
+                                self.stack[si.index()].capture_to_attacked,
+                                captured.piece_type(),
+                            ))
+                        / 128
+                } else {
+                    (2236 * self.histories.main.get(us, mv.raw())
+                        + 1160
+                            * self.histories.continuation.get(
+                                self.stack[si.back(1).index()].continuation,
+                                moved_piece,
+                                mv.to(),
+                            )
+                        + 1082
+                            * self.histories.continuation.get(
+                                self.stack[si.back(2).index()].continuation,
+                                moved_piece,
+                                mv.to(),
+                            ))
+                        / 1024
+                };
 
-            r -= self.stack[si.index()].stat_score * 429 / 4096;
+                r -= self.stack[si.index()].stat_score * 429 / 4096;
 
-            // The further the window's floor sits ABOVE the static eval, the more a quiet
-            // move has to prove to reach it, so reduce it harder; where the eval is already
-            // above alpha, reduce it less. Bounded either way, and skipped once alpha is
-            // about a mate or a tablebase verdict rather than about a score.
-            if !capture && !is_decisive(alpha) {
-                r += 3 * (alpha - eval).clamp(-64, 96);
-            }
+                // The further the window's floor sits ABOVE the static eval, the more a quiet
+                // move has to prove to reach it, so reduce it harder; where the eval is already
+                // above alpha, reduce it less. Bounded either way, and skipped once alpha is
+                // about a mate or a tablebase verdict rather than about a score.
+                if !capture && !is_decisive(alpha) {
+                    r += 3 * (alpha - eval).clamp(-64, 96);
+                }
 
-            // An all-node will be searched exhaustively whatever happens, so reducing there
-            // costs the least and saves the most.
-            if all_node {
-                r += r * 268 / (256 * depth + 286);
-            }
+                // An all-node will be searched exhaustively whatever happens, so reducing there
+                // costs the least and saves the most.
+                if all_node {
+                    r += r * 268 / (256 * depth + 286);
+                }
 
-            // While hunting a mate, reduce a checking move a quarter less and any other a
-            // quarter more.
-            if self.seek_mate && r > 0 {
-                r += if gives_check { -r } else { r } / 4;
+                // While hunting a mate, reduce a checking move a quarter less and any other a
+                // quarter more.
+                if self.seek_mate && r > 0 {
+                    r += if gives_check { -r } else { r } / 4;
+                }
             }
 
             // Apply the computed reduction.
