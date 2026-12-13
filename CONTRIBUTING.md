@@ -46,25 +46,26 @@ cargo xtask parity
 from `tail` while the gate is red; that has laundered red gates in both sibling ports. Run
 it unpiped, or redirect and test `$?`.
 
-In the order `parity` runs them:
+In the order `parity` runs them, which `gates::parity_steps` in `crates/xtask/src/gates.rs`
+owns — this table is not checked against it:
 
 | Gate | Asserts |
 |---|---|
-| `fmt` | `cargo fmt --check` is clean |
-| `clippy` | `cargo clippy --all-targets -- -D warnings` is clean |
+| `fmt` | `cargo fmt --all --check` is clean |
+| `clippy` | `cargo clippy --workspace --all-targets --all-features -- -D warnings` is clean |
 | `unsafe-lint` | no `unsafe`, no `allow(unsafe_code)`, and the workspace forbid is in place |
-| `docs-lint` | no dead doc links, no named `crates/` or `tools/` path that does not exist, and no tracked file naming the internal working area |
+| `docs-lint` | no dead doc links, no named `crates/`, `tools/` or `docs/` path that does not exist, no quoted bench signature, no step no page names, the documented `parity` order is the one it runs, every page carries the gates that hold it, and no tracked file names the internal working area |
 | `lane-coverage` | every `xtask` step runs in a workflow, runs in `parity`, or is excused with a reason |
-| `fixture-coverage` | `tools/fixture_properties.tsv` still holds: every property has a fixture that presents it, and every fixture is classified |
 | `zone-check` | no engine module names a zone at or above its own, except the crossings a baseline declares — the direction inside the crate that `cargo` cannot check |
-| `async-check` | `stop`, `ponderhit` and `quit` on a RUNNING search leave one legal `bestmove` and a live engine |
+| `fixture-coverage` | `tools/fixture_properties.tsv` still holds: every property has a fixture that presents it, and every fixture is classified |
+| `async-check` | `stop` and `ponderhit` on a RUNNING search leave one legal `bestmove` and a live engine, and `quit` ends it |
 | `repro-search` | node counts repeat across `ucinewgame` at twenty budgets — what a COMPLETED search leaves for the next one, where `async-check` asks what an interrupted one leaves |
 | `test` | the unit and property suite, under the `gate` profile's debug assertions |
 | `perft` | the reference counts in `tools/perft.table` match |
 | `golden` | the UCI case outputs match `tools/*.golden` |
 | `golden-audit` | every golden is what UPSTREAM produces, not merely what rfish produces |
 | `nnue-check` | the network's raw output equals a pristine upstream build's, position by position |
-| `tb` | Syzygy discovery finds the tables, and an empty path changes nothing |
+| `tb` | Syzygy discovery finds the tables, an empty path changes nothing, and the WDL and DTZ answers equal a pristine upstream build's |
 | `signature` | `bench` reproduces `tools/signature.golden` |
 
 A gate whose **tool** is missing reports SKIPPED and exits **2**, never 0. So does a step
@@ -77,7 +78,7 @@ A broken engine reddens a gate. A broken **gate** reports success, so the bar is
 ```sh
 cargo xtask negative-control        # break the engine on purpose; each gate must go RED
 cargo xtask lane-coverage           # does anything actually run this check?
-cargo xtask sync-status             # is ../Stockfish still AT the pin every oracle assumes?
+cargo xtask sync-status             # does ../Stockfish carry the pin, and is it not behind it?
 ```
 
 A gate is done when it has been **seen to fail**, by mutation rather than by argument — not
@@ -94,12 +95,11 @@ code it was aimed at.
 ## One number, and what a diff against it means
 
 `tools/signature.golden` **equals** a pristine upstream build's `Bench:` at
-`tools/upstream/UPSTREAM_BASE`, at upstream's own depth. It was rfish's own number for most
-of the port and it is not any more, and that changes what the gate says: a diff against it is
-a **porting regression**, not a tuning difference. That is what makes the anchor worth having
-rather than merely worth keeping green.
+`tools/upstream/UPSTREAM_BASE`, at upstream's own depth, so a diff against it is a **porting
+regression**, not a tuning difference. That is what makes the anchor worth having rather than
+merely worth keeping green.
 
-The two are still derived differently, which is the distinction to keep: the golden is
+The two are derived differently, which is the distinction to keep: the golden is
 committed here, and upstream's is computed by building the golden at the pin. When they
 disagree, upstream is right.
 
@@ -153,7 +153,7 @@ git config blame.ignoreRevsFile .git-blame-ignore-revs
 
 ## Commits
 
-One module per commit, as above.
+One logical change per commit, as above.
 
 Conventional subject, 72 characters or fewer; blank line; body wrapped at 80 carrying the
 evidence — gate output and exit code, not "should work". A change that moves the bench
