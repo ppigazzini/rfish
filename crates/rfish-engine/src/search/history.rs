@@ -361,11 +361,15 @@ impl LowPlyHistory {
     }
 }
 
-/// Capture history, indexed by the moving piece, its destination, and what it took.
+/// Capture history, indexed by the moving piece, its destination, whether the opponent
+/// attacked that destination before the capture, and what it took.
 #[derive(Debug)]
 pub struct CaptureHistory {
-    table: Box<[Line<[[i16; PIECE_TYPE_SLOTS]; SQUARE_NB]>; PIECE_NB]>,
+    table: Box<[Line<[CaptureSquare; SQUARE_NB]>; PIECE_NB]>,
 }
+
+/// One destination's counters: not attacked, then attacked, each by captured piece type.
+type CaptureSquare = [[i16; PIECE_TYPE_SLOTS]; 2];
 
 /// Slots for the captured piece type. Upstream's `PIECE_TYPE_NB` is 8; the values used run
 /// 0..=6, so seven would do, but the eighth keeps the index arithmetic identical.
@@ -373,32 +377,37 @@ const PIECE_TYPE_SLOTS: usize = 8;
 
 impl Default for CaptureHistory {
     fn default() -> CaptureHistory {
-        CaptureHistory { table: boxed(Line([[0; PIECE_TYPE_SLOTS]; SQUARE_NB])) }
+        CaptureHistory { table: boxed(Line([[[0; PIECE_TYPE_SLOTS]; 2]; SQUARE_NB])) }
     }
 }
 
 impl CaptureHistory {
     #[inline(always)]
     #[must_use]
-    pub fn get(&self, pc: Piece, to: Square, captured: PieceType) -> i32 {
-        i32::from(self.table[pc.index()][to.index()][captured.index()])
+    pub fn get(&self, pc: Piece, to: Square, attacked: bool, captured: PieceType) -> i32 {
+        i32::from(self.table[pc.index()][to.index()][usize::from(attacked)][captured.index()])
     }
 
     #[inline(always)]
-    pub fn update(&mut self, pc: Piece, to: Square, captured: PieceType, bonus: Bonus) {
+    pub fn update(
+        &mut self,
+        pc: Piece,
+        to: Square,
+        attacked: bool,
+        captured: PieceType,
+        bonus: Bonus,
+    ) {
         apply_gravity::<CAPTURE_HISTORY_LIMIT>(
-            &mut self.table[pc.index()][to.index()][captured.index()],
+            &mut self.table[pc.index()][to.index()][usize::from(attacked)][captured.index()],
             bonus,
         );
     }
 
     pub fn fill(&mut self, v: i16) {
         for row in &mut *self.table {
-            // `fill` on the innermost slice, so this stays a wide store rather than the
+            // `fill` on the whole row flattened, so this stays a wide store rather than the
             // element-at-a-time loop a nested `for_each` compiles to.
-            for inner in row.iter_mut() {
-                inner.fill(v);
-            }
+            row.as_flattened_mut().as_flattened_mut().fill(v);
         }
     }
 }
@@ -955,6 +964,7 @@ mod tests {
             h.captures.get(
                 Piece::W_PAWN,
                 Square::make(File::new(0), Rank::new(0)),
+                true,
                 PieceType::Queen
             ),
             -731

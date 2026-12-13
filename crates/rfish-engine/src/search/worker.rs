@@ -28,6 +28,7 @@
 use std::sync::Arc;
 use std::time::Instant;
 
+use crate::board::bitboard::Bitboard;
 use crate::board::movegen::{generate_legal, has_legal_move, move_to_uci};
 use crate::board::position::Position;
 use crate::board::types::{
@@ -831,6 +832,7 @@ impl SearchWorker {
         captures_searched: &[Move],
         depth: i32,
         tt_move: Move,
+        threats: Bitboard,
     ) {
         let moved_piece = self.pos.moved_piece(best_move);
 
@@ -857,6 +859,7 @@ impl SearchWorker {
             self.histories.captures.update(
                 moved_piece,
                 best_move.to(),
+                threats.contains(best_move.to()),
                 captured,
                 bonus * 1423 / 1024,
             );
@@ -893,7 +896,13 @@ impl SearchWorker {
         for &mv in captures_searched {
             let pc = self.pos.moved_piece(mv);
             let captured = self.pos.piece_on(mv.to()).piece_type();
-            self.histories.captures.update(pc, mv.to(), captured, -((malus * 1380) >> 10));
+            self.histories.captures.update(
+                pc,
+                mv.to(),
+                threats.contains(mv.to()),
+                captured,
+                -((malus * 1380) >> 10),
+            );
         }
     }
 
@@ -2005,6 +2014,8 @@ impl SearchWorker {
                     let capture = self.pos.is_capture_stage(mv);
                     debug_assert!(capture);
                     let gives_check = self.pos.gives_check(mv);
+                    self.stack[si.index()].capture_to_attacked =
+                        mp.threats(&self.pos).contains(mv.to());
                     self.do_move(mv, gives_check, capture, si);
 
                     // A quiescence probe first: it is far cheaper than the real search and
@@ -2138,9 +2149,11 @@ impl SearchWorker {
 
                 if capture || gives_check {
                     let captured_piece = self.pos.piece_on(mv.to());
+                    let to_attacked = mp.threats(&self.pos).contains(mv.to());
                     let capt_hist = self.histories.captures.get(
                         moved_piece,
                         mv.to(),
+                        to_attacked,
                         captured_piece.piece_type(),
                     );
 
@@ -2284,6 +2297,8 @@ impl SearchWorker {
             let node_count = if N::ROOT { self.nodes } else { 0 };
 
             // Step 17. Make the move
+            self.stack[si.index()].capture_to_attacked =
+                capture && mp.threats(&self.pos).contains(mv.to());
             self.do_move(mv, gives_check, capture, si);
             new_depth += extension;
 
@@ -2326,7 +2341,12 @@ impl SearchWorker {
                 // so neither term may be shifted on its own.
                 (973 * piece_value(captured).get()
                     + 124
-                        * self.histories.captures.get(moved_piece, mv.to(), captured.piece_type()))
+                        * self.histories.captures.get(
+                            moved_piece,
+                            mv.to(),
+                            self.stack[si.index()].capture_to_attacked,
+                            captured.piece_type(),
+                        ))
                     / 128
             } else {
                 (2236 * self.histories.main.get(us, mv.raw())
@@ -2536,6 +2556,7 @@ impl SearchWorker {
                 &captures_searched[..n_captures],
                 depth,
                 tt_move,
+                mp.threats(&self.pos),
             );
             if !N::PV {
                 self.histories.update_tt_move(Bonus::new(if best_move == tt_move {
@@ -2597,7 +2618,13 @@ impl SearchWorker {
             debug_assert!(prior_capture, "the arm above takes every quiet prior move");
             let captured = self.pos.captured_piece();
             let pc = self.pos.piece_on(prev_sq);
-            self.histories.captures.update(pc, prev_sq, captured.piece_type(), Bonus::new(847));
+            self.histories.captures.update(
+                pc,
+                prev_sq,
+                self.stack[si.back(1).index()].capture_to_attacked,
+                captured.piece_type(),
+                Bonus::new(847),
+            );
         }
 
         if N::PV {

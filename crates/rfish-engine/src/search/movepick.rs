@@ -16,6 +16,7 @@
 //!
 //! Golden: `Stockfish/src/movepick.cpp`.
 
+use crate::board::bitboard::Bitboard;
 use crate::board::movegen::{GenType, MoveSink, generate_into};
 use crate::board::position::Position;
 use crate::board::types::{
@@ -272,6 +273,11 @@ pub struct MovePicker {
     end_bad_moves: usize,
 
     pawn_row: PawnRow,
+    /// Every square the opponent attacks, once something has asked: the capture scoring
+    /// for a non-empty list, or the node through [`MovePicker::threats`]. The position
+    /// is the node's for the picker's whole life, so the set is too -- upstream keeps it
+    /// on the position's state for the same reason.
+    threats: Option<Bitboard>,
 }
 
 impl core::fmt::Debug for MovePicker {
@@ -318,7 +324,14 @@ impl MovePicker {
             end_bad_captures: 0,
             end_bad_moves: 0,
             pawn_row: PawnHistory::row(pos.st().pawn_key),
+            threats: None,
         }
+    }
+
+    /// Every square the opponent attacks in the picker's position, computed at most once.
+    #[inline]
+    pub fn threats(&mut self, pos: &Position) -> Bitboard {
+        *self.threats.get_or_insert_with(|| pos.threats_by(PieceType::ALL_PIECES))
     }
 
     /// A picker for `ProbCut`: captures whose static exchange beats `threshold`.
@@ -340,6 +353,7 @@ impl MovePicker {
             end_bad_captures: 0,
             end_bad_moves: 0,
             pawn_row: PawnHistory::row(pos.st().pawn_key),
+            threats: None,
         }
     }
 
@@ -371,7 +385,11 @@ impl MovePicker {
             self.score_evasions(pos, h, buf);
         } else {
             Self::generate(pos, GenType::Captures, buf);
-            Self::score_captures(pos, h, buf);
+            // Only a list with something in it reads the attack set, as upstream's does.
+            if !buf.is_empty() {
+                let threats = self.threats(pos);
+                Self::score_captures(pos, h, threats, buf);
+            }
         }
         self.cur = 0;
         self.end_bad_moves = 0;
@@ -569,7 +587,7 @@ impl MovePicker {
         generate_into(pos, gt, buf);
     }
 
-    fn score_captures(pos: &Position, h: &Histories, buf: &mut MoveBuf) {
+    fn score_captures(pos: &Position, h: &Histories, threats: Bitboard, buf: &mut MoveBuf) {
         for sm in buf.iter_mut() {
             let to = sm.mv.to();
             let pc = pos.moved_piece(sm.mv);
@@ -582,8 +600,8 @@ impl MovePicker {
             // destination holds. Upstream scores it as a zero-value victim, and so does
             // this: correcting it to a pawn would be an improvement, and improvements move
             // the node count.
-            sm.score =
-                h.captures.get(pc, to, captured.piece_type()) + 7 * piece_value(captured).get();
+            sm.score = h.captures.get(pc, to, threats.contains(to), captured.piece_type())
+                + 7 * piece_value(captured).get();
         }
     }
 
@@ -598,7 +616,7 @@ impl MovePicker {
         let knight_att = pos.threats_by(PieceType::Knight);
         let bishop_att = pos.threats_by(PieceType::Bishop);
         let rook_att = pos.threats_by(PieceType::Rook);
-        let mut threat_by_lesser = [crate::board::bitboard::Bitboard::EMPTY; 7];
+        let mut threat_by_lesser = [Bitboard::EMPTY; 7];
         threat_by_lesser[PieceType::Knight.index()] = pawn_att;
         threat_by_lesser[PieceType::Bishop.index()] = pawn_att;
         threat_by_lesser[PieceType::Rook.index()] =

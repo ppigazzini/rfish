@@ -775,6 +775,15 @@ pub struct StackEntry {
     /// left behind, producing a reported line whose moves are not legal from the root. The
     /// buffer itself lives beside the stack, not in it.
     pub pv_valid: bool,
+    /// True when the move made at this ply captured on a square the opponent attacked
+    /// before the capture: the third index of the capture history, read back by this
+    /// ply's stat score and by the child's prior-capture bonus.
+    ///
+    /// Written before every capture the main moves loop and `ProbCut` make, which are the
+    /// only makes a reader follows. Upstream also writes it in quiescence and clears it on
+    /// a null move; neither value is ever read, because only a main-search node reads its
+    /// parent's, and only after a capture.
+    pub capture_to_attacked: bool,
 }
 
 impl Default for StackEntry {
@@ -794,6 +803,7 @@ impl Default for StackEntry {
             reduction: 0,
             prior_nmp_fail_high: 0,
             stat_score: 0,
+            capture_to_attacked: false,
             continuation: ContKey::UNREAD,
             continuation_correction: CorrKey::UNREAD,
         }
