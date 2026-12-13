@@ -10,8 +10,10 @@ something here or to the live tree.
   prose. **The clone's checked-out branch is not the golden and does not have to be.** Every
   differential gate extracts the pinned commit with `git archive`, which reads the object
   store and touches neither that repository's working tree nor its index — so `../Stockfish`
-  can sit on `refish` or on any other branch while `sync-status` and the oracle both still
-  answer about the pin.
+  can sit on `refish` or on any other branch while the oracle still answers about the pin.
+  `sync-status` is the exception: it compares the checkout's `HEAD` with the pin, so a branch
+  that does not contain the pin is red there, and one that does lists its own commits as the
+  upstream worklist.
 - **The Stockfish wiki** — <https://official-stockfish.github.io/docs/stockfish-wiki/>.
   Authoritative for UCI option semantics, `bench` conventions and the NNUE file format.
 - **Fishtest** — <https://tests.stockfishchess.org>. Where a strength claim is settled, and
@@ -72,8 +74,8 @@ the 2026-08-08 window (`mcfish 83e680e7..450d5afd`, `zfish ef1f5ad0..1b906a9f`):
 | `mcfish 402ed706`, comments naming files that no longer exist | **nothing here.** No comment names an absent `crates/**.rs`, and every upstream `*.cpp`/`*.h` cited in one exists at the pin |
 | `mcfish 0b3114cb`, includes a file already had | **no analogue.** Rust has no include graph to duplicate; a redundant `use` is a compiler warning `clippy` already refuses |
 | `mcfish fd85937e`, a `gives_check` argument `do_move` trusts | **no analogue.** rfish's prober calls `do_move`, which computes the checkers itself; `do_move_checked` is a separate entry point the tablebase path never takes, so there is no contract to pass `false` to |
-| `mcfish 3da33ef6`, a gap list describing shipped subsystems | **already current here.** All four of rfish's "What is not here" sections name what has come OFF the list as well as what is on it |
-| `zfish 4321a8bf`, docs-lint permitting a pinned anchor | **already stronger here.** `docs-lint` refuses ANY quoted signature rather than only a stale one |
+| `mcfish 3da33ef6`, a gap list describing shipped subsystems | **already current here.** Every one of rfish's "What is not here" sections names what has come OFF the list as well as what is on it |
+| `zfish 4321a8bf`, docs-lint permitting a pinned anchor | **already here.** `docs-lint` refuses the live anchor wherever it is quoted, which is the shape that commit moves to; a stale one passes, since `quoted_signature` in `gates.rs` matches only the current value |
 | `zfish 99988f8e`, a module no page names | **taken** — the sweep found `debug_log` |
 | `zfish 1b906a9f` / `mcfish 450d5afd`, a commit-format section | **already here.** All three sets had the same hole — a writing page deferring to the commit message twice without saying what one looks like — and all three closed it in this window |
 
@@ -93,10 +95,10 @@ found, then grep the class.
 | the twenty-defect register, entries 3, 4, 11, 15 | **nothing here.** `setoption`/`export_net` during `go infinite` exit 0 with one bestmove, a 12-byte net is refused, `speedtest` already saturated |
 | entries 5, 8, 9, 16–20, the tablebase parser | **nothing here**, and measured rather than read: eight of the register's fixtures were rebuilt from its own byte lists against the identical 3-man corpus and all eight exit 0 with a legal bestmove |
 | entry 12 `hash_bytes`, entry 7 `shm`, entries 1/2/10 | **no analogue.** rfish reads `u8`, has no shared memory, and cannot read uninitialised memory or write to a failed allocation |
-| entry 13, `nodestime` making `movetime` mean nodes | **deliberately not taken.** `worker.rs` reproduces upstream's unit crossing under a comment saying so; the goldens depend on it |
-| entry 14, every worker clearing the shared continuation history | **no analogue.** `Histories` is per-worker here, which the pin's own sync commit records as a standing divergence |
+| entry 13, `nodestime` making `movetime` mean nodes | **deliberately not taken.** `TimeManagement::init` in `timeman.rs` reproduces upstream's unit crossing under a comment saying so; the goldens depend on it |
+| entry 14, every worker clearing the shared continuation history | **no analogue.** `Histories` is per-worker here, which sync commit `6f5e223` records as a standing divergence |
 | entry 6, a mismatched-colour clock | **open, and a behaviour question rather than a defect.** Upstream searches unbounded off indeterminate memory; rfish is defined-but-different and returns at once. There is no correct answer to be bit-exact to |
-| its LATENT row on `syzygy_extend_pv` | **taken.** It could not reproduce it for want of tablebases; rfish ships a 3-man set, `timed_out` is dead without a clock and the draw guard is dead under `Syzygy50MoveRule false`, so mate was the only exit |
+| its LATENT row on `syzygy_extend_pv` | **taken.** It could not reproduce it for want of tablebases; `tb-fetch` installs a 3-man set here, `timed_out` is dead without a clock and the draw guard is dead under `Syzygy50MoveRule false`, so mate was the only exit |
 | `f3057516` fill a history bank by the run, `P1` an atomic forbidding a bulk fill | **already done.** The innermost `fill` is a wide store and carries a comment saying why; rfish's histories are plain `i16`, so P1's prohibition does not exist |
 | `b43a60c9` / `E10`, clang vectorising move scoring into gathers | **does not reproduce.** 15 `vpgather` at `avx512icl`, all in `TableRegistry::file_counts` and `Skill::pick_best`; none on a per-node path. `../zfish` censused 272 and reached the same verdict |
 | `006eb707` / `E12`, `putPiece` as a template parameter | **already done.** `update_piece_threats` is `#[inline(always)]` with no surviving symbol, so refish's own tell — the callee is still a real symbol — fails here |
@@ -106,7 +108,7 @@ found, then grep the class.
 | `90d8dcb9`, decoding a weight from an eight-byte window | **REFUTED by measurement, twice.** See [idiomatic-rust.md](idiomatic-rust.md) §11 |
 | its `malformed.sh` fixture set, as a deterministic test here | **built, and DROPPED.** It passed and could not be made to fail: five mutations, including removing a bounded read outright, all stayed green, because rfish refuses those files structurally a layer or two before the bounds they target. A test with no detection power is the defect the meta-gates exist to refuse. `../zfish` derived its fixture offsets from its own loader instead, which is the part worth retrying |
 | `d4324d9e` + `f1318daa` codegen equivalence, `9c26b4d6` a budget with no stored golden | **taken**, as `codegen-equiv` and `budget-ab` — see [tooling-ci.md](tooling-ci.md) |
-| `perfbudget.sh --syzygy` and `perfcounters.sh --syzygy`, its `T5` — no cost gate can run a probing workload | **taken on BOTH halves**, and it is the entry that retired the row above. Every bench position has more men than the shipped corpus covers, so the decoder, the index arithmetic and the parser sat outside every cost gate here. `#[inline(never)]` on the decoder is +0.90% on the new axis, +0.0000% on the bench one and invisible to `signature` — two gates green and one red on the same tree |
+| `perfbudget.sh --syzygy` and `perfcounters.sh --syzygy`, the register's gap that no cost gate can run a probing workload | **taken on BOTH halves**, and it is the entry that retired the row above. `bench` sets no `SyzygyPath` — its default is empty in `options.rs` — so no table loads, the bench list's three-man stalemate included, and the decoder, the index arithmetic and the parser sat outside every cost gate here. `#[inline(never)]` on the decoder read +0.90% on the new axis, +0.0000% on the bench one and was invisible to `signature`, at the `5062aee51` pin (`8eb7d12`) — two gates green and one red on the same tree |
 
 **A register swept once is not a register swept.** The 2026-08-15 sweep read `refish`'s
 twenty-defect register — its FIRST campaign. A second campaign of fourteen was landed in the
@@ -133,16 +135,17 @@ the four lines above the line refish changed.
 | entry 22, a crafted LEB128 header hanging the loader | **already closed** at `3bbb788`, by the 2026-08-15 sweep's own second look |
 | `d657cfae`, gating the startup the budget only printed | **taken** — see [tooling-ci.md](tooling-ci.md). It closes a hole AGENTS.md carried as a trap row telling the reader to measure it by hand |
 | `9b6ebbab` a liveness gate, `ccdd41c1` thread scaling, `e5476414` shellcheck, `662c6675`/`3bb90d38` CI pins and citations, `5c00ff7d`/`6b36496a` include and friend direction | **not taken.** The first two are wall-clock instruments this repository already refuses to put in `parity`; the rest are C++-tree properties — an include graph, a `friend`, a bash suite — that `cargo` and `clippy` make unrepresentable here, and `sync-status` already answers the citation question for the one SHA that matters |
+
 **A sibling's GATE SUITE is swept the same way, and the useful half is the gate with no
 analogue rather than the gate that is better.** The 2026-08-18 sweep mapped all 28 of refish's
-shell gates, 7 Python harnesses and 5 C++ harnesses against this tree's 39 `xtask` steps.
+shell gates, 7 Python harnesses and 5 C++ harnesses against this tree's `xtask` steps.
 
 | probed, the gate suite | verdict |
 |---|---|
 | `reprosearch.sh` | **taken**, as `repro-search` — and it is UPSTREAM's own test, which this port had never ported. It asks the one question no gate here asked: what a COMPLETED search leaves for the next one. See [tooling-ci.md](tooling-ci.md) |
 | `perfbudget.sh`'s startup tolerance | **taken** at the previous sweep, and its first run found 28.7M — see the slider-ray commit |
 | `actionpins.sh`, an action pin that has gone stale | **taken as the workflow lockfile instead.** Every action in the workflows here runs the commit `.github/workflows/actions.lock` names for its tag, and the `actions-lock` job asks GitHub whether each tag still names that commit with `gh actions-lock --verify` — the question the gate answers, asked by GitHub's own checker, so no rate-limit handling of ours stands between it and a verdict |
-| `devcite.sh`, every cited SHA is an ANCESTOR of HEAD | **not taken, and the reason is that the shape does not transfer.** 48 SHAs are cited across `docs/` and `AGENTS.md` and **47 of them are SIBLING commits** — `../Stockfish`, `../zfish`, `../mcfish` — which resolve in another clone or in none. A reachability test against THIS repository would report 47 findings that are not defects, and a test against the sibling would skip whenever the sibling is absent, which is every CI run. What transfers is refish's own conclusion rather than its gate: **the durable form is a subject beside every SHA**, because the subject survives a rebase and is greppable. The pages here already write citations that way in the register above |
+| `devcite.sh`, every cited SHA is an ANCESTOR of HEAD | **not taken, and the reason is that the shape does not transfer.** **Almost every SHA cited across `docs/` and `AGENTS.md` is a SIBLING commit** — `../Stockfish`, `../zfish`, `../mcfish` — which resolves in another clone or in none. A reachability test against THIS repository would report each of them as a finding that is not a defect, and a test against the sibling would skip whenever the sibling is absent, which is every CI run. What transfers is refish's own conclusion rather than its gate: **the durable form is a subject beside every SHA**, because the subject survives a rebase and is greppable. The pages here already write citations that way in the register above |
 | `zones.sh`, `depcheck.sh`, `linkcheck.sh`, `iwyu.sh`, `buildcoverage.sh` | **four have no analogue and the fifth is TAKEN.** Four police an include graph and a build list; Rust has neither, a module absent from `mod.rs` does not compile, and the crate split makes `engine -> shell` unrepresentable. The part that IS representable — layering WITHIN the engine crate — was named as this row's residue on 2026-08-18 and gated the same day as `zone-check`, against a baseline that expires in both directions. **Its first run found a fourth crossing edge the architecture page did not carry**, on the page that says in as many words that nothing would notice one |
 | `shellcheck.sh` | **no analogue.** The gates here are Rust, so `clippy` in `parity` is the same lane and a broken gate fails to COMPILE |
 | `optiondefaults.sh` | **already stronger here.** The `uci` handshake golden pins every option's name, order, type, default and range byte for byte, where refish's gate compares a list |
@@ -169,8 +172,8 @@ tiers:
 | `f529375bd`, the quiet move-count threshold | **TAKEN ON HALF, and the other half REFUTED.** Spelling `(3 + depth * depth) / (2 - improving)` as upstream's shift is −0.0226% avx2 and −0.0367% sse41 — larger here than there, because this port wrote a division by a VALUE and neither compiler can reduce that. refish also HOLDS the value across the move loop and recomputes it at the same two sites that move `depth`; that half is avx2 **+0.0111%** against sse41 −0.0312%, and worse than the shift alone on both. gcc rebuilt the expression from memory and LLVM did not, so what the hoist saves in arithmetic it pays back in a register live across the whole move loop |
 | `264952f88`, bounding the good-quiet walk by depth rather than by the product | **TAKEN, and the largest of the three.** avx2 −0.0308%, sse41 −0.0238%. Worth more here than there: `quiet_sort_limit` SATURATES — `depth` is a caller's value — so the comparison cost an overflow check on top of refish's `imul`, and the derived bound needs neither. The test that decides the stage now proves the replacement over every depth at which the product can be formed |
 | `b896b0292`, scanning the quiet sort's limit four moves at a time | **REFUTED by measurement, on both axes.** avx2 **+0.0885%**, sse41 **+0.1145%**, and the mispredicts it targets did not fall either: `init_quiets` went 311,230 → 323,996 and the program total rose. **refish gets its block for free and this port cannot.** `ExtMove` is eight bytes with `value` in the upper half, so one 256-bit load holds four of them and a mask drops the halves; `ScoredMove` has no guaranteed layout and safe Rust has no slice reinterpretation, so the vector must be BUILT from four scalar score loads. The gather costs more than the branch it removes. See [idiomatic-rust.md](idiomatic-rust.md) §17 |
-| `949c8eebb`, picking both threat lists by index rather than by branch | **no analogue as stated.** `append_changed_indices_both` chooses between a removed and an added list twice a trip; `collect_diff` here does not have that shape at all — it marks the old set in a bitset and clears bits as the new set is read, so the two data-dependent branches it does have are a membership test, not a list choice. The technique — a flag as an index rather than as a branch — stays available and is not free in safe Rust, because a branchless push needs a cursor into a pre-sized buffer rather than `Vec::push` |
-| `3be968e97`, removing castling's rook before its king | **no analogue.** It removes 5,132 CANCELLING threat pairs a bench, which exist because refish emits a per-move delta list. This port DIFFS the recomputed feature sets, so a pair that cancels is a bit set and cleared in `collect_diff`'s bitset and never reaches a weight row |
+| `949c8eebb`, picking both threat lists by index rather than by branch | **open: the site is `threat_delta`, not `collect_diff`.** `append_changed_indices_both` chooses between a removed and an added list twice a trip; `threat_delta` in `features.rs` makes the same choice once per record per perspective, `if dt.is_add()`, on the incremental path. `collect_diff` serves only a refresh, where it marks the old set in a bitset and has no list choice. Not built here. The technique — a flag as an index rather than as a branch — is not free in safe Rust, because a branchless push needs a cursor into a pre-sized buffer rather than `Vec::push` |
+| `3be968e97`, removing castling's rook before its king | **open: the shape is here.** It removes 5,132 CANCELLING threat pairs a bench, which exist because refish emits a per-move delta list. So does this port: the incremental path folds `threat_delta`'s rows from the `DirtyThreat` list `do_move_recording` writes, its castling arm removes the king before the rook as upstream's does, and a pair that cancels reaches the fold as two rows — `threat_delta`'s doc comment says so rather than netting them. Only a refresh diffs recomputed sets in `collect_diff`'s bitset. Not built or measured here |
 | `c890a5659`, generating the picker's moves into its own slots | **already done by construction.** `MovePicker::generate` writes straight into the worker's `MoveBuf`; there is no `MoveList` to copy out of, and §9 of [idiomatic-rust.md](idiomatic-rust.md) records why the buffer is owned by the worker |
 | `9c853540b`, bounding the conthist bonus so the clamp folds away | **answered differently, and already landed.** Upstream 47be34c5 put the same six clamps on the hot path here; 43abba8 tables `weight * multiplier` instead, and b0e0875 prices it. refish's answer needs a `u16` table to bound the product and a branch to prove the bonus small |
 | `3bb0d5a33`, `c9adca61e`, `d043c9be3`, `055e137e8` | **no analogue.** Three name frames Ubuntu's gcc guards with `-fstack-protector-strong`, which rustc does not enable and which refish's own clang binary carries none of; the fourth keeps a 2296-byte `MovePicker` off gcc's SLP vectoriser, which raises a stack object's alignment to 32 whatever the source says |
@@ -187,8 +190,8 @@ is the debt a sweep incurs whenever it classifies from prose:
 
 ### What the cache and branch axis says about this port
 
-The sweep's largest finding is not in the sibling's code. `counters` at avx2, both sides on
-`nn-134a887f4c8f`, startup subtracted, 109,269 nodes:
+The sweep's largest finding is not in the sibling's code. `counters` at avx2 on the 2026-09-13
+tree, both sides on `nn-134a887f4c8f`, startup subtracted, 109,269 nodes:
 
 | | rfish | upstream | ratio |
 |---|---|---|---|
@@ -197,18 +200,20 @@ The sweep's largest finding is not in the sibling's code. `counters` at avx2, bo
 | D1 read misses | 43,213,035 | 45,004,108 | 0.960 |
 | L1 icache misses | 5,121,869 | 5,076,043 | 1.009 |
 
-**This port executes 18% FEWER conditional branches than upstream and mispredicts 59% more of
-them.** Cache is at parity or better on both levels, so the gap is prediction and not locality
-— which is why the sibling's branch-shaped commits are the right family to mine here, and why
-an instruction count alone would have said the opposite.
+**That tree executed 18% FEWER conditional branches than upstream and mispredicted 59% more of
+them.** Cache was at parity or better on both levels, so the gap was prediction and not
+locality — which is why the sibling's branch-shaped commits are the right family to mine here,
+and why an instruction count alone would have said the opposite. The net, the search and the
+NNUE code have all moved under these figures; `cargo xtask counters --tier avx2` is the current
+table.
 
-Where those mispredicts are, by symbol, from `--branch-sim=yes` over `bench 16 1 8`:
-`leb128_i16_groups` carries **57.7%** of every mispredict the process pays, and every one of
-them is at STARTUP, decoding the net. That door is already closed by measurement — §11 of
-[idiomatic-rust.md](idiomatic-rust.md) records the eight-byte-window rewrite refuted
-twice on the instruction axis — and the branch view does not reopen it, because the instruction
-cost of the fix was the reason it was refused. The search-side mispredicts sit in `transform`,
-`propagate`, `node`, `init_quiets` and `do_move_recording`'s threat walk, in that order.
+Where those mispredicts were, by symbol, from `--branch-sim=yes` over `bench 16 1 8`:
+`leb128_i16_groups` carried **57.7%** of every mispredict the process paid, all of them at
+STARTUP, decoding that net's LEB128 weight blocks. The default net's file is plain
+little-endian (`FeatureTransformer::read` in `transformer.rs`, upstream `5c4cef0bf`), so that
+decoder and its share have no counterpart in the binary at HEAD. The search-side mispredicts
+sat in `transform`, `propagate`, `node`, `init_quiets` and `do_move_recording`'s threat walk,
+in that order.
 
 **A window that is almost all perf commits is swept by MEASURING, and the tier split is the
 instrument.** The 2026-08-29 sweep took `refish b10fcef5..37b74804` — 30 commits, seventeen of
@@ -225,7 +230,7 @@ code layout rather than work removed, and either tier alone would have read as a
 | `fe3490cc`, the weight ROW offset carried instead of the feature number | **built and refused.** avx2 +0.1098%, sse41 −0.1745%. The scale moved into `KaIndex` so the six tile subscripts index directly and the PSQT head shifts back down; bit-exact, and the same split as the peel on the same kernel. `TpIndex` cannot take it either way — `collect_diff` marks threat features in a bitset sized by their dimension count, and scaling the index scales that bitset with it |
 | `56c6bfdd`, a conthist counter read once and scaled by one multiply | **TAKEN, on the half that transfers.** Tabling `weight * multiplier` is −233,645 at avx2 and −217,428 at sse41, both tiers the same sign. Its other half has no analogue: the counter is loaded twice because a relaxed atomic may not be folded, and these histories are plain `i16` |
 | `be9ffd90` + `11349960`, a plane asked for one bit rather than built into a mask | **REFUTED by measurement.** refish gets `bt` for `plane >> sq & 1` where gcc built the mask, and reports `gives_check` −30.8%. Writing `Bitboard::contains` that way here is avx2 −83 Ir and sse41 +1 Ir, and the binary holds the same 246 `bt` either way: LLVM canonicalises the two forms, so the win does not exist to be had |
-| `e487c5c1`, a `ss != nullptr` guard no caller can take | **already correct by construction.** `Worker::do_move` takes `si: StackIx`, and AGENTS.md already records that a `Stack*` is an index here. There is no null to guard |
+| `e487c5c1`, a `ss != nullptr` guard no caller can take | **already correct by construction.** `SearchWorker::do_move` takes `si: StackIx`, and AGENTS.md already records that a `Stack*` is an index here. There is no null to guard |
 | `8fe0b92c`, `st` reloaded three times because a `memcpy` may have aliased it | **no analogue.** The reload is what C++ must assume and Rust's ownership makes unrepresentable |
 | the `fc_0` cluster — `4539c537`, `668f7623`, `327fefb2`, `9b54e98f`, `37b74804`, `d2ca8e8b`, `21178bf1` | **no analogue.** gcc's register allocator answering an array live across a loop with a memory image, its frame, its alloca, its dependency break, a VNNI chain that needs four distinct zero seeds, and eight reference arguments against SysV's six registers |
 | `fecd6188`, naming the main history's row | **not taken, on its own evidence.** The body says gcc reassociates `table + colour` straight back out of the name and still spills both halves; 60 instructions per move to 59 |
@@ -264,15 +269,16 @@ without a wall-clock instrument. **Left alone, and written down instead** — th
 small.** `SearchWorker::new` ends in `clear()` and every caller then calls `pool.clear()`, so
 the tables are filled twice — and once more before that, because `Box::default()` zeroes what
 `clear` immediately overwrites. The whole of `Histories::clear`, summed over every call in a
-bench, is **2.7M Ir**; a redundant pass is at most half of that, against a change that would
-have to split the pool's construct-and-reset contract. Not taken, with the number rather than
-an argument.
+bench, was **2.7M Ir** at that sweep; a redundant pass is at most half of that, against a change
+that would have to split the pool's construct-and-reset contract. Not taken, with the number
+rather than an argument. `CaptureHistory` has grown a dimension under it since (`history.rs`),
+so re-measure before leaning on the figure.
 
-**98.4M instructions of the bench process are `__memset_avx2_unaligned_erms` — 3.8% — and what
-allocates them is NOT established.** It is not the histories (above) and it is not the net,
-whose large buffers are `alloc_zeroed` and take their zeroes from fresh mmap pages. The entry
-stops here rather than guessing, exactly as refish's own P6 entry stops at the 110 MiB it could
-not attribute. Size the allocations before writing anything.
+**98.4M instructions of that sweep's bench process were `__memset_avx2_unaligned_erms` — 3.8% —
+and what allocated them is NOT established.** It is not the histories (above) and it is not the
+net, whose large buffers are `alloc_zeroed` and take their zeroes from fresh mmap pages. The
+entry stops here rather than guessing, exactly as refish's own P6 entry stops at the 110 MiB it
+could not attribute. Size the allocations before writing anything.
 
 **The 2026-08-19 window was eleven commits and almost all of them were TYPE DESIGN**, which
 is the one subject where this port has a page of its own and the branch has none. Swept per
@@ -281,11 +287,11 @@ commit:
 | probed, `refish` `2e484fdb..c39bdf1c` | verdict |
 |---|---|
 | `db74904f`, typing `root_probe`'s two adjacent bools | **taken.** The identical hazard: two `bool`s in argument position, both inversions silent, and one of them decides whether a won position is ranked as won. `Rule50`/`RankDtz`, broken on purpose to see the compiler refuse both orders |
-| `2e484fdb`, what `LenTabMaxBits` costs on either side of 12 | **taken, and re-measured rather than quoted.** Their 22%-at-12-bits is a FIVE-man figure; the corpus here is three-man, `max_sym_len` 7 and 11, and **no bucket escapes at all** — the cap never binds on what this repository ships. Both numbers are recorded, theirs marked as theirs |
+| `2e484fdb`, what `LenTabMaxBits` costs on either side of 12 | **taken, and re-measured rather than quoted.** Their 22%-at-12-bits is a FIVE-man figure; the 3-man set `tb-fetch` installs measures `max_sym_len` 7 and 11, and **no bucket escapes at all** there. `KPvKP` and the 5-man set `tb-fetch 5` adds are not measured. Both numbers are recorded in `LEN_TAB_MAX_BITS`'s doc comment, theirs marked as theirs |
 | `43e74015`, compile-probe rows proving each new type refuses its transposition | **partly taken, and the gap is named.** The refusals were confirmed by hand, which is this tree's existing convention for the table in [type-design.md](type-design.md). What is NOT here is a GATE: `negative-control` requires a mutant to compile, so a row that must FAIL to compile needs a mode it does not have. Seven rows of that table rest on "was broken on purpose" with nothing re-running it |
 | `c39bdf1c`, what `textequal.sh` cannot prove about a signature change | **taken as documentation.** The same limit binds `codegen-equiv`: a parameter's type is part of the mangled name, so retyping one renames the symbol and the gate compares bodies by name. Recorded in [tooling-ci.md](tooling-ci.md) |
 | `057eb35a`, the cpu-add result made nodiscard | **taken**, as `#[must_use]` with a one-line reason at each of the four sites that drop it |
-| `a0234971`, naming `reduction`'s parameters | **not taken as typing, and the reason is this tree's own rule.** `reduction(improving, d, mn, delta)` carries three adjacent `i32`s and the swap is silent, but it is called from `search`, the largest function in the engine, where [type-design.md](type-design.md) says a type costs where many values are live. That is refish's own `P4` verdict on the same function, reached independently |
+| `a0234971`, naming `reduction`'s parameters | **not taken as typing, and the reason is this tree's own rule.** `reduction(improving, d, mn)` carries two adjacent `i32`s and the swap is silent, but it is called from `node` — upstream's `search` — the largest function in the engine, where [type-design.md](type-design.md) says a type costs where many values are live. That is refish's own `P4` verdict on the same function, reached independently |
 | `29be37a0` bestmove with its ponder move, `f301f771` a history share, `e56eabec` bank index types, `dd4024ed` quadrant subscripts, `b17449b5` two magic layouts, `3683267f` explicit constructors | **no analogue or already held.** Four are shapes this port never had — its history block is per-worker and its quadrant is reached through named methods, not two bool subscripts — and `explicit` is a C++ conversion rule with no Rust equivalent |
 
 | probed, `SPEEDUP.md`'s deterministic-win patterns | verdict |
@@ -296,6 +302,8 @@ commit:
 | **P2** aliasing barriers, **P3** a vectoriser gather, **P5** discarded work | **nothing found**, and P3 was censused at 272 gather sites by `../zfish` with the same verdict |
 | **P4**, an index whose type forces a sign extension | **still not attempted**, on the rule recorded at the previous sweep |
 
+| probed, `refish` `2e484fdb..c39bdf1c`, its perf series | verdict |
+|---|---|
 | its `perf(...)` series on the accumulator and the tablebase decoder — `81254ddb`, `acef91aa`, `9769f5a2`, `a25d8fb4`, `1c384d46` | **not applicable.** Every one is a gcc pragma, a `restrict` scope or a pointer pinned for a compiler this port does not use. The two that are language-neutral — one load per pairing-tree step, resuming the length walk — are the same site the 2026-08-15 sweep measured at **0.11%** of a probing bench and below every instrument here |
 
 
@@ -306,7 +314,10 @@ living twin under a different hash and often a different message. Matching the l
 commit by SUBJECT found the right diff and the wrong boundary: the rebase had also reordered,
 and two commits the previous sweep had already recorded sat ABOVE it. `git patch-id --stable`
 over both sides is what settles it — the diff survives an amend and a reorder, and the set
-difference is the window. The last swept commit `c39bdf1c` is `67e36c0d` on the branch today.
+difference is the window. The last swept commit `c39bdf1c` was `67e36c0d` after that rewrite.
+Treat every `refish` SHA on this page the same way: it is the handle its own sweep had, the
+branch is rewritten repeatedly, and its twin on the branch is found by subject or by
+`git patch-id --stable`, never by the hash.
 
 **The 2026-08-23 window was 99 commits, and its perf half is a DIVIDE CAMPAIGN.** Nine of the
 twenty perf commits remove or reciprocate an integer division in the search. Swept per commit,
@@ -319,6 +330,7 @@ and every verdict below is a measurement on this tree rather than a reading of t
 | `23174aae`, the lmr divisor by reciprocal multiply | **NOT taken, and it is the first entry this repository can PRICE ON BOTH REGIMES.** Built, proved bit-exact, checked by exhaustion over \|h\| ≤ 2^21 for all sixteen divisors, and it costs instructions on both axes here: **+0.0323% cold, +0.0406% warm.** refish reads +0.0636% on their bench axis and −0.112% on their warm PGO game, so the sign flip that justifies it there does not occur here — rustc pays more for the widening multiply than clang under PGO does. The quantity the change is FOR is divider latency, and this box has no cycle instrument that can resolve it: the same shape as the transposition-table clear below, with the sign the other way round |
 | the low-ply term dividing by a loop INVARIANT, the second half of `78115f0b`'s row | **built and REFUSED, and it is the strongest case the class had.** The divisor is the ply, fixed for a whole move list, so the reciprocal is built ONCE outside the loop where the LMR one is a per-use table read — and it still costs **+0.0952% cold and +0.0346% warm**. Bit-exact, and the identity checked by exhaustion over \|n\| ≤ 2^20 at every ply the table exists at. Hoisting the reciprocal does not rescue the trade: what the class pays is the widening multiply at the USE, and the use is per move either way |
 | `d0e85ffc` the fail-high average's divisor, `1a602df2` the all-node reduction, `477b61fe` the root window | **not attempted, on the entry above.** All three are the same trade against the same non-pipelined divider, and the one that was built measured the cost and could not measure the benefit. Building three more of them would produce three more numbers of the same kind |
+
 **Two reciprocal-multiply candidates were built here and both measured WORSE, on both axes** —
 the LMR divisor at +0.0323% cold and +0.0406% warm, and the low-ply term at +0.0952% and
 +0.0346%. The second is the stronger case of the two: its divisor is invariant for a whole
@@ -332,6 +344,8 @@ is for, and no instruction count can see it. What pays at a division is removing
 quotient that cannot change, or prove the dividend's sign so the round-toward-zero correction
 goes. Both are in the table above with their numbers.
 
+| probed, `refish` `67e36c0d..6c1274a3`, continued | verdict |
+|---|---|
 | `c6633ad3`, asserting a reciprocal table cannot round the wrong way | **taken WITH the entry above and reverted with it**, and it is the part worth keeping in view: the `+ (h < 0)` correction is uniform only while the magic's error term is strictly positive, which fails exactly where a divisor divides the shift. It is a property of four tuned numbers, so a tuner moving one onto a power of two gets a silently different search. Whoever revisits the reciprocals owes that assert |
 | `f4b00b55`, the good-quiet walk stopped at the first move below the bar | **taken.** Live here in the same shape, including the depth-4 crossing where the sort's limit falls to the threshold. −0.0276% cold and **−0.0849% warm**, bit-exact |
 | `530b1f12`, the eval bucket shifted instead of divided | **no analogue.** `(pos.piece_total() as usize - 1) / 4` is already unsigned here, so there is no round-toward-zero fixup to remove |
@@ -362,7 +376,7 @@ instructions at a source line in a `--profile profiling` build before anything w
 | `602d92e6`, the state machine split so only the generating stages pay a frame | **built THREE ways and REFUSED on all three**, and it is the largest number this sweep produced in either direction. `walk_lists` out of line: **+0.1845%**. `walk_lists` `inline(always)` into a `next_move` that LLVM then folds into `node` at nine sites: **+0.2844%**. `next_move` forced out of line with `walk_lists` folded into it — their exact emitted shape: **+0.3383%**. All bit-exact at avx2. Half their motivation does not exist here: rfish's `MoveBuf` is owned by the WORKER and lent per call, so `next_move` never held the 512-byte `MoveList<>` that made their frame worth splitting, and what is left is five pushes and 72 bytes against a call, a return and a second prologue |
 | `3a70eac6`, the sort whose limit admits every move | **already here** as `full_insertion_sort`, with the self-assignment and the dead limit compare gone and the permutation argument in its doc comment |
 | `41a65845`, the check-square planes hoisted beside the threat ones | **no analogue, and the disassembly is the reason.** Their `st` is a POINTER the scoring loop has no register left to hold, so `st->checkSquares[pt]` is two instructions; `StateInfo` is an inline field of `Position` here and `pos` is live across the loop for `moved_piece` and `see_ge`, so `pos.check_squares(pt)` is already the single `mov 0x208(%r8,%rbx,8),%rax` their hoist is trying to buy — the same one instruction as the `threat_by_lesser` local beside it |
-| `f84dfbee`, the scored move list walked by index instead of two cursors | **no analogue.** Their `score()` reads a generated `MoveList` and writes an `ExtMove` list through `*it++`, which is two induction variables and no trip count. All three `score_*` here score IN PLACE over one `&mut buf[start..]`, so there is one cursor and the length is the slice's |
+| `f84dfbee`, the scored move list walked by index instead of two cursors | **no analogue.** Their `score()` reads a generated `MoveList` and writes an `ExtMove` list through `*it++`, which is two induction variables and no trip count. All three `score_*` here score IN PLACE over one `&mut` slice of the worker's buffer — `score_quiets` over `buf[start..]` — so there is one cursor and the length is the slice's |
 | `f71fc615`, the history value narrowed between load and update | **already correct.** `apply_gravity` widens once with `let v = i32::from(*entry)` and does every term of the gravity expression at `i32`; there is no `T val = *this` to truncate and re-extend |
 | `31e89cfa` the shared history read widened inside the load, `d745b174` the same for the transposition entry's two value fields | **no analogue, twice over.** Both are inline asm, which `forbid(unsafe_code)` makes unreachable and which is the constraint this port exists to keep — and the defect they route around is LLVM having no sextload pattern for `ATOMIC_LOAD`, which this tree does not meet: its history banks are plain `i16`, not atomics. The transposition entry's fields are `AtomicU64` words unpacked by shift, not narrow atomic loads |
 | `6050b7c8`, the rank solved in the lane the other rays leave empty | **no analogue, structurally.** It puts a rank's hyperbola-quintessence mask in `DualMagic`'s fourth lane using `vgf2p8affineqb`; this port uses magic bitboards, so there is no vector lane going to waste — and `std::arch`'s GFNI intrinsics are `unsafe fn` and `std::simd` has no bit-reversal, so the instruction is unreachable here whatever the layout |
@@ -610,6 +624,7 @@ the three artifacts this repository handles are not covered by the same licence 
   Chess Zero data the networks are trained on. It reaches this repository through the file
   `cargo xtask net` downloads, not through any source file, which is why nothing in
   `crates/` names it.
-- **The network itself is not in the tree.** It is fetched at build time and gitignored, so a
-  clone carries no weights and the licence question travels with the download rather than with
-  the checkout. [engine-eval.md](engine-eval.md) covers why it is a runtime input.
+- **The network itself is not in the tree.** `cargo xtask net` fetches it into the gitignored
+  `resources/`, and no build embeds it, so a clone carries no weights and the licence question
+  travels with the download rather than with the checkout. [engine-eval.md](engine-eval.md)
+  covers why it is a runtime input.
