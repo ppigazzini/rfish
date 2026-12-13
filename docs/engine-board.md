@@ -16,8 +16,9 @@ table.
 
 - `Color` and `PieceType` are `repr(u8)` enums; `Piece` is `colour << 3 | type`, leaving 7
   and 15 unused so the colour bit sits at a fixed position and `Piece::color` is a shift.
-- `Square` is 0..=63 plus `Square::NONE` at **64**. That sentinel is a contract with the
-  NNUE feature indexer, which tests raw square bytes against 64. A unit test asserts it.
+- `Square` is always a real square, 0..=63. "A square or nothing" — the en-passant target,
+  a missing castling rook — is the separate `SquareOrNone`, whose `NONE` is the byte 64 so
+  it still orders and fits a `u8`; nothing depends on the number itself.
 - `Move` is 16 bits: `type << 14 | (promo - Knight) << 12 | from << 6 | to`. `Move::NONE`
   and `Move::NULL` are the two encodings with `from == to`, which no legal move produces.
 - **A castling move encodes the ROOK's square as `to`**, not the king's destination. That
@@ -46,15 +47,17 @@ One multiply, one shift, one indexed load. The tables are built on first use by
 `LazyLock` — not by a startup hook a caller has to remember, and not by a `static mut` a
 second thread could observe half written.
 
-The magic *search* is here rather than a hardcoded table: a xorshift64\* seeded per rank
-with upstream's seeds, so the search takes the same path on every build. A candidate is
-accepted when it is injective over the reference set — collisions are allowed only when
-both occupancies produce the **same** attack set, which is why the check compares attacks
+The magic *search* is here rather than a hardcoded table: a xorshift64\* seeded per rank with
+the seeds upstream's own magics used, so the search takes the same path on every build. A
+candidate is accepted when it is injective over the reference set — collisions are allowed only
+when both occupancies produce the **same** attack set, which is why the check compares attacks
 rather than indices.
 
-Upstream reaches its table through a raw pointer per square. Here the table is one owned
-array and a `Magic` carries an offset into it, so every lookup is a bounds-checked slice
-index.
+Upstream at the pin has retired magics (821e0960b) for hyperbola quintessence on every
+platform, so these tables are the port's own, kept because dual hyperbola quintessence built
+here measured dearer than they do — [idiomatic-rust.md](idiomatic-rust.md) §16.4 carries it.
+The table is one owned array and a `Magic` carries an offset into it, so every lookup is a
+bounds-checked slice index.
 
 `between_bb(a, b)` includes **b** and excludes **a**. That is upstream's convention and it
 is load-bearing: the set a checked king may block or capture on must contain the checking
@@ -78,10 +81,11 @@ why the split falls where it does.
   non-pawn keys, the non-pawn material totals, `rule50`, `rep_window`, the en-passant
   square and the castling rights.
 - **Recomputed, never copied**: the position key, the checkers, the pin and blocker sets,
-  the per-type check squares, the captured piece and the repetition distance.
+  the per-type check squares, the captured piece, the last move and the repetition
+  distance.
 
 The key semantics are upstream's and are easy to get subtly wrong: `pawn_key` is pawns
-**only**, seeded with a constant so an empty pawn structure still has a distinct key;
+**only**, from zero, as upstream's since 20584a026;
 `non_pawn_key` includes **kings**; `minor_piece_key` excludes them. Putting a king in or
 out of the wrong one mis-indexes a history table, which costs strength without ever failing
 a gate.
@@ -90,9 +94,9 @@ a gate.
 negative when the earlier occurrence was itself a repetition (so this is the threefold),
 zero when never repeated.
 
-`Position::state_is_consistent()` recomputes every incrementally maintained field from the
-board alone and compares. It is a diagnostic for gates and tests, not something the search
-calls.
+`Position::state_is_consistent()` recomputes the keys, the non-pawn material and the checkers
+from the board alone and compares. It is a diagnostic for gates and tests, not something the
+search calls.
 
 ### En passant is only recorded when the capture exists
 
@@ -136,7 +140,7 @@ other slot** rather than chaining, which is what keeps the probe exact at two re
 here. A miscount means the piece loop or the attack tables are wrong, and the symptom would
 otherwise be a missed draw many plies down, in one game out of many.
 
-The table is the one structure in this zone that **cannot** be `const`: it is keyed by slider
+The table **cannot** be `const`, any more than the slider tables can: it is keyed by slider
 attacks, and those come from magics searched at first use. It is a `LazyLock` for that reason
 and no other — see [architecture.md](architecture.md) on why nothing here has a startup
 hook.
@@ -152,15 +156,17 @@ so a retreat along a checking line is attacked too. An en-passant capture needs 
 own: `do_move` records the square only when some pawn can legally take on it, and the pin
 masks settle which.
 
-**The threat set is computed where it is read, not kept per ply.** Upstream fills a
-`threats[]` array in `StateInfo` on every `do_move` and null move; here `threats_by` scans the
-enemy pieces when asked, and the generator asks only when the king has a square to test —
-which in quiescence, where the king rarely has a capture in reach, is almost never. Against
-the per-ply array, bit-exact on the same tree, that is −0.90% of the bench's instructions at
-`avx2` and −0.58% at `sse41`. The quiet scoring reads the per-type sets, so those are taken
-through the king too, as upstream's are.
+**The threat set is computed where it is read, not kept per ply.** Upstream at the pin keeps
+a `threats[]` array in `StateInfo`, cleared on every move and filled by `compute_threats` on
+the first `threats_by` (6a9ec5c33); here `threats_by` scans the enemy pieces each time it is
+asked, and the generator asks only when the king has a square to test — which in quiescence,
+where the king rarely has a capture in reach, is almost never. Against an array filled on
+every `do_move` and null move, which upstream's was before 6a9ec5c33, bit-exact on the same
+tree, that measured −0.90% of the bench's instructions at `avx2` and −0.58% at `sse41`; against
+upstream's lazy cache it is unmeasured. The quiet scoring reads the per-type sets, so those
+are taken through the king too, as upstream's are.
 
-`Position::legal` is now the one test for a move from OUTSIDE the generator — a
+`Position::legal` is the one test for a move from OUTSIDE the generator — a
 transposition-table move, which a key collision can make arbitrary: geometry for a `Normal`
 move, generation for the rare encodings.
 
@@ -183,48 +189,47 @@ almost nothing branches on it. Three things carry the variant instead:
   that must be empty are precomputed per position, so the generator does a data lookup where a
   naive port writes a special case.
 
-Only ONE place still tests the flag, and it is the case where the data cannot carry it: **FEN
+Only ONE place tests the flag, and it is the case where the data cannot carry it: **FEN
 output**, which must name the rook's file in Shredder form rather than `KQkq`. Move notation is
 a second, and it lives with the generators: standard chess names the king's destination, 960
 names the rook's square.
 
-**Castling legality used to be a third, and that was a defect.** The rook test — does the
-castling rook alone screen its king from a slider on the back rank — ran only when the flag
-was set, which was upstream's own `return !chess960 || ...`. The option is not evidence about
-the board: `set` does not require the castling field to agree with the pieces, and for a
+**Castling legality is NOT a third**, and must not be. The rook test — does the castling rook
+alone screen its king from a slider on the back rank — runs on every castling move, as
+upstream's does since 400c23f97, not only when the flag is set. The option is not evidence
+about the board: `set` does not require the castling field to agree with the pieces, and for a
 `K`/`Q` token it walks in from the corner and adopts the first rook it meets. So
-`4k3/8/8/8/8/8/8/qR2K3 w Q` records a 960 rook square under the standard dialect, and the
-short-circuit declared `e1c1` legal with the enemy queen on a1 screened by the castling rook
-alone — nine moves where there are eight, and a played move whose king can be captured. The
-generator asks it of every castling move now, as upstream's does since 400c23f97. It changes
-nothing in standard geometry, where a corner rook lies on no line between its own king and any
-slider.
+`4k3/8/8/8/8/8/8/qR2K3 w Q` records a 960 rook square under the standard dialect, and a test
+gated on the flag declares `e1c1` legal with the enemy queen on a1 screened by the castling
+rook alone — nine moves where there are eight, and a played move whose king can be captured.
+The test changes nothing in standard geometry, where a corner rook lies on no line between its
+own king and any slider.
 
-**One right has one rook, and the mask kept two.** `set_castling_right` stores one square in
-`castling_rook_square[cr]` while `castling_rights_mask` carries the bit on every square ever
-named for that right, so a field with two tokens on the same side — `w AB` — left the rook the
-second call discards holding a bit the position no longer uses. `do_move` clears rights by the
-square a piece LEAVES, so moving the discarded rook destroyed the right the surviving one owns:
-`AB` then `a1a2` lost the `B` right with the b1 rook still on b1. Only a malformed field
-reaches it, and `assert_state_consistent` cannot see it — the mask is not among the fields it
-re-derives from the board.
+**One right has one rook, so the mask keeps one.** `set_castling_right` stores one square in
+`castling_rook_square[cr]`, and clears the right's bit from the square of a rook it replaces:
+`castling_rights_mask` otherwise carries the bit on every square ever named for that right, so
+a field with two tokens on the same side — `w AB` — would leave the discarded rook holding a
+bit the position does not use. `do_move` clears rights by the square a piece LEAVES, so moving
+that rook would destroy the right the surviving one owns: `AB` then `a1a2` would lose the `B`
+right with the b1 rook still on b1. Only a malformed field reaches it, and
+`state_is_consistent` cannot see it — the mask is not among the fields it re-derives from the
+board.
 
 `perft` covers the 960 castling positions as its own battery, because a data lookup that is
 subtly wrong generates a legal-looking move set.
 
-## The threat recording is here, and nothing consumes it
+## The threat recording is here, and the accumulator consumes it
 
 `do_move_recording` is upstream's `do_move` with the bookkeeping attached: it records which
 threat and pawn-pair features a move creates and destroys, into a caller-owned
 `Vec<DirtyThreat>` and a `DirtyPawnPairs`. It is tested against the rebuild in
-`board/threats.rs`, and the search calls it on every move.
+`board/threats.rs`, and the search's `do_move` hands it the ply's slot from
+`EvalScratch::record_threats` on every move of an NNUE build.
 
-**The evaluation does not use it**, and that is a measured decision rather than an unfinished
-one: patching the accumulator from the delta fires on a minority of evaluations and loses to
-diffing the recomputed feature SETS, which is correct by construction.
-[engine-eval.md](engine-eval.md) carries the numbers and the four things that decided
-it. Keep the recording working — the decision is about the accumulator, not about the board
-zone — and read that page before proposing to consume it again.
+**The evaluation reads it**: the accumulator rolls forward from a computed ancestor through
+each hop's records, as upstream's per-move delta does, and builds a feature set only on a
+refresh. A wrong record is a wrong evaluation, not a dead path.
+[engine-eval.md](engine-eval.md) carries which route runs when.
 
 ## The gates
 

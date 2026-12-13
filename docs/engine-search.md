@@ -32,69 +32,59 @@ information between two moves that had both saturated.
 
 | Table | Indexed by | Clamp |
 |---|---|---|
-| `ButterflyHistory` | side to move, `from_to` | 7183 |
-| `LowPlyHistory` | ply, `from_to` | 7183 |
-| `CaptureHistory` | moving piece, destination, victim type | 10692 |
+| `ButterflyHistory` | side to move, the raw 16-bit move | 7183 |
+| `LowPlyHistory` | ply, the raw 16-bit move | 7183 |
+| `CaptureHistory` | a `CaptureKey`: moving piece, destination, whether the opponent attacks it, captured type — all read before the move | 10692 |
 | `ContinuationHistory` | (in check, capture) then parent's (piece, to) | 30000 |
 | `ContinuationCorrectionHistory` | an ancestor's plane, then (piece, to) | 1024 |
 | `PawnHistory` | pawn-key row, piece, destination | 8192 |
-| `CorrectionHistory` (×4) | a key row, colour | 1024 |
+| `CorrectionHistory` | one table: a key row with the side to move in bit 0, five counters per row — pawn (split on whether a queen is on the board), minor, and one non-pawn per side | 1024 |
 | `tt_move` | nothing — one counter, not a table | 8192 |
 
-The continuation planes start at **−40**, not zero: an untouched follow-up must sort below
-a move that has merely never worked. A plane of zeros would make "unknown" look as good as
-"neutral".
+The butterfly and low-ply tables take the RAW move, not a packed from/to: the raw move carries
+the promotion piece, so a queen and a knight promotion on the same squares are two entries.
 
-**The per-ply continuation bonus no longer wraps, and it is still spelled as if it might.**
-`bonus * weight * multiplier / 65_536` is three `i32`s. It USED to overflow one: against the
-weights before upstream 47be34c5 the largest scale was 1040 * 126, so any `|bonus|` above
-~16,400 left the type and the fail-low caller reached it — `scaled_bonus * 263 / 16384` passes
-30,000 once the histories saturate. Upstream computed all three in `int`, a release build
-wrapped, and the intended bonus landed at nearly full magnitude with the OPPOSITE sign. That
-port reproduced the wrap rather than repairing it, because repairing it would have diverged
-from the golden on every input that overflowed.
+The continuation planes start **below zero** (`Histories::clear` holds upstream's value), not
+at zero: an untouched follow-up must sort below a move that has merely never worked. A plane
+of zeros would make "unknown" look as good as "neutral".
 
-47be34c5 halves every weight and the divisor with them. The quotient is unchanged — each
-weight is even, so halving numerator and denominator together is exact and no history entry
-moves — while the largest intermediate drops to 520 * 126 = 65,520 and the bound moves out to
-~32,776, past the 30,000 the caller can reach. Upstream's own sweep puts the worst case it
-could find at 1,060,970,040, a margin of 1,086,513,607.
+**The per-ply continuation bonus does not wrap, and it is still spelled as if it might.**
+`bonus * weight * multiplier / 65_536` is three `i32`s, as upstream computes it in `int`. The
+largest entry of `CMHC_SCALED` — the weight times the multiplier, in
+`SearchWorker::update_continuation_histories` — times the largest bonus the fail-low caller can
+hand over, `scaled_bonus * 286 >> 14` once the histories saturate, stays inside `i32`; the test
+`the_continuation_bonus_clears_the_wrap_it_used_to_take` in `worker.rs` asserts it at that
+bonus. Past that bound a release build of upstream wraps, and the intended bonus lands at
+nearly full magnitude with the OPPOSITE sign.
 
-`SearchWorker::continuation_delta` keeps `wrapping_mul` anyway, and the reason changed with the
-fix. It is no longer reproducing anything: there is no reachable wrap left. It is a floor under
-the divergence — on an input past the new bound, a release build of upstream still wraps, and
-the gate profile's overflow checks would make this port PANIC instead, which is not a closer
-match to upstream than a wrap is. It stays at that one site rather than in `Bonus`'s `Mul`, so
-every other bonus formula keeps the gate profile's detection.
+`SearchWorker::continuation_delta` keeps `wrapping_mul` anyway. It reproduces nothing — there is
+no reachable wrap — and is a floor under the divergence: on an input past the bound a release
+build of upstream wraps, and the gate profile's overflow checks would make this port PANIC
+instead, which is not a closer match to upstream than a wrap is. It stays at that one site
+rather than in `Bonus`'s `Mul`, so every other bonus formula keeps the gate profile's detection.
 
 The two factors are REGROUPED, and only the outer product is left at run time. Both are
 decided before the bonus is — the weight is a constant of the ply and the multiplier a
 run-time index into a constant — so `CMHC_SCALED` tables `weight * multiplier` and
 `continuation_delta` takes the product. Wrapping multiplication is associative, so the
-regrouping is bit-identical whether or not the outer product wraps; the inner product cannot
-itself wrap, at 520 * 126 = 65,520. Worth −233,645 instructions at avx2 and −217,428 at sse41,
-bit-exact, from ../Stockfish `refish` 56c6bfdd — whose other half, a shared counter loaded
-twice because a relaxed atomic may not be folded, has no analogue: these tables are plain
-`i16`.
+regrouping is bit-identical whether or not the outer product wraps, and the inner product
+cannot itself wrap. It measured −233,645 instructions at avx2 and −217,428 at sse41, bit-exact,
+from ../Stockfish `refish` 56c6bfdd, on the six-ply update and the factors before upstream
+a43f36824 and 7a41728ab, so the figure predates the five-ply update the function runs. The
+other half of 56c6bfdd, a shared counter loaded twice because a relaxed atomic may not be
+folded, has no analogue: these tables are plain `i16`.
 
-The width stays upstream's even where the overflow is gone: widening to `i64` would remove the
-sign flip and diverge on exactly the inputs past the bound. The bench never reached the wrap
-even before the fix, so no gated number ever depended on it — a search on a real clock did,
-which is why no gate could have found it.
+The width stays upstream's: widening to `i64` would remove the sign flip and diverge on exactly
+the inputs past the bound. No input the search produces reaches the bound, so no gated number
+depends on the width.
 
-**The repair costs what it cost upstream, and the page said it would cost nothing.** That claim
-was wrong, and the reason it was wrong is worth more than the number. `../Stockfish refish`
-measured six exact repairs in C++ at ~0.08% each and attributed the cost to UB: signed overflow
-is undefined there, so the compiler derives `|quotient| < 16384`, proves the clamp in
-`operator<<` dead, deletes it, and any repair that widens the provable range brings it back.
-This page then reasoned that Rust grants no such licence, so `apply_gravity` would clamp either
-way and the repair would be free here.
-
-**The deletion never needed UB.** LLVM derives the same bound from the WRAPPING multiply and
-the power-of-two divisor, with no undefined behaviour anywhere in the chain: a wrapped `i32`
-over `131_072` is provably in ±16,384, `+73` takes it to 16,456, and `CONTINUATION_LIMIT` is
-30,000 — so the clamp was provably dead on all six plies and LLVM deleted all six. Halving the
-divisor doubles the provable range to ±32,768, past the limit, and all six come back:
+**The clamp in `apply_gravity` is live here, and it costs what it costs upstream.** A compiler
+needs no undefined behaviour to delete it: LLVM derives a bound from the WRAPPING multiply and
+the power-of-two divisor alone. A wrapped `i32` over `131_072` is provably in ±16,384, `+73`
+takes it to 16,456, and `CONTINUATION_LIMIT` is 30,000 — so at the divisor upstream 47be34c5
+halved, together with every weight, the clamp was provably dead on every ply and LLVM deleted
+it. Over `65_536` the provable range is ±32,768, past the limit, and the clamp is live. The
+halving measured:
 
     cargo xtask codegen-equiv --tier avx2 --base <pre-fix>
       CHANGED  SearchWorker::update_continuation_histories (347 -> 383 instructions)
@@ -104,21 +94,23 @@ divisor doubles the provable range to ±32,768, past the limit, and all six come
       sse41   +1103854 Ir  (+0.0487%)
 
 36 instructions across roughly 30,780 calls, and the two tiers differ by 84 instructions out of
-1.1M — the same absolute work on both, which is what says this is work rather than layout. It
-is also the same order as the 0.08% the C++ port paid, from the same cause. **A claim that a
-compiler needs UB to make a deduction is a claim about the compiler, and this one had been
-argued rather than disassembled.**
+1.1M — the same absolute work on both, which is what says this is work rather than layout, and
+the same order as the ~0.08% `../Stockfish refish` measured for six exact repairs in C++. Those
+figures were taken on the six-ply update, before upstream a43f36824 and 7a41728ab; the two
+commands re-derive them. **A claim that a compiler needs UB to make a deduction is a claim
+about the compiler: disassemble it rather than argue it.**
 
-The cost is upstream's and cannot be given back: the clamp is live now because the VALUES are
-genuinely larger, which is the whole of the fix. Any reformulation that kept the clamp dead
-would have to cap the delta below 30,000 provably, and that changes what the tables receive.
+The cost is upstream's and cannot be given back: the clamp is live because the VALUES are
+genuinely larger. Any reformulation that kept the clamp dead would have to cap the delta below
+30,000 provably, and that changes what the tables receive.
 
-The one divergence left cannot be closed either, and it shrank rather than went: on an input
-past the NEW bound upstream's release build still wraps and lets the wrapped bonus reach its
-tables raw, where this port clamps it, and there is no defined behaviour to be exact to.
+One divergence cannot be closed: on an input past the bound upstream's release build wraps and
+lets the wrapped bonus reach its tables raw, where this port clamps it, and there is no defined
+behaviour to be exact to.
 
 The tables are large and per-worker, and are boxed so a `SearchWorker` stays movable and a
-thread does not need a megabyte-deep stack.
+thread does not need a megabyte-deep stack. Upstream shares three of them between threads; see
+"What is not faithful yet" below.
 
 ## `movepick.rs` — the staged picker
 
@@ -127,20 +119,22 @@ only when the previous one runs out. Most nodes cut off on the transposition mov
 first good capture, so generating the quiet moves for those nodes would be most of the
 generator's cost for nothing.
 
-Main search: transposition move → good captures → killers and counter → quiets → bad
-captures. In check: every evasion, captures first. Quiescence outside check: captures and
-promotions only.
+Main search: transposition move → good captures → good quiets → bad captures, then the
+quiets the good-quiet stage deferred. In check: every evasion, captures first. Quiescence
+outside check: captures and promotions only.
 
 The picker **holds no borrows** — see [idiomatic-rust.md](idiomatic-rust.md) §4. That
 is the one place the borrow checker changed the shape of a type rather than its
 implementation.
 
-`pick_best` is a selection sort, one element per call. A full sort would order moves the
-search never reaches.
+Each stage's list is sorted ONCE, by upstream's insertion sort: fully for the captures and
+the evasions, and for the quiets only the entries at or above `quiet_sort_limit(depth)`, the
+rest left in generation order. A selection sort would break ties differently, and whole
+blocks of quiets share a score early in a search, so the node count would move.
 
-`skip_quiets` is read at **every** call, not fixed at construction: the search decides
-mid-node that it has seen enough quiet moves, and the picker has to honour that from the
-next call on.
+`skip_quiet_moves` is called mid-node, not fixed at construction: the search decides it has
+seen enough quiet moves, and the call cuts the quiet stage off where it stands, so the picker
+honours it from the next call on.
 
 ## `timeman.rs` — the budget
 
@@ -188,22 +182,20 @@ type. `../zfish` bounds the same input at the same value, so the two ports agree
 clock is.
 
 It is **symmetric**, and that is not tidiness: a negative clock is a real state — a GUI whose
-engine has overstepped sends one, and the manager budgets from it deliberately — so folding
-it to zero would take the unmanaged path and search on. The horizon itself saturates as well,
-so no CALLER can panic the engine and not merely no UCI line; saturating is identical to `+`
-and `*` for every value in range, so no gated number moves.
+engine has overstepped sends one, and `parse_limits` reads it as one millisecond, as upstream
+does — so folding it to zero would take the unmanaged path and search on. The horizon itself
+saturates as well, so no CALLER can panic the engine and not merely no UCI line; saturating is
+identical to `+` and `*` for every value in range, so no gated number moves.
 
-**`mtg` is the term that had to be widened rather than bounded.** The two horizon products
-convert it to `i64`, and the subtraction used to happen BEFORE the conversion — at `i32`,
-where both edges of the type are reachable from one `go` line. `movestogo` arrives unbounded
-and upstream accepts a negative one; and the sub-second taper above casts
-`scaled_time * 0.05` to `i32`, which a negative clock inside `MAX_CLOCK_MS` drives past
-`i32::MIN`, where Rust's float cast saturates and C++'s conversion is undefined. So the clock
-ALONE reaches it, with no `movestogo` given. Forming both terms at `i64` is free — the
+**`mtg` is the term that is widened rather than bounded.** The two horizon products form `mtg -
+1` and `2 + mtg` at `i64`, after the conversion rather than before it at `i32`, where both
+edges of the type are reachable from one `go` line: `movestogo` arrives unbounded and upstream
+accepts a negative one. The sub-second taper cannot reach them — it casts `scaled_time * 0.05`
+to `i32`, and `scaled_time` is floored at one first. Forming both terms at `i64` is free — the
 conversion happens either way — and exactly equal for every `i32`, which is why `movestogo` is
-NOT clamped at the parser the way the clock and the mate count are: there is no arithmetic
-left with no room for it, and a clamp would change what `go movestogo -5` searches, which
-upstream defines and plays at depth 1.
+NOT clamped at the parser the way the clock and the mate count are: there is no arithmetic left
+with no room for it, and a clamp would change what `go movestogo -5` searches, which upstream
+defines and plays at depth 1.
 
 **`mate` IS clamped at the parser**, at `Limits::MAX_MATE` = `i32::MAX / 2`, because there the
 arithmetic is the stop condition itself: `go mate N` stops when
@@ -253,71 +245,73 @@ through the model.
 A `SearchWorker` owns its position, its histories and its stack. The only things it shares
 are the transposition table and the stop/counter signals, both atomic.
 
-`node::<PV>` is a const generic rather than a runtime flag, so the optimiser drops the
-PV-only bookkeeping from the zero-window instantiation — which is the overwhelming majority
-of nodes.
+`node::<N>` is generic over a `NodeKind` type — `Root`, `Pv` or `NonPv`, in `board/types.rs`
+— rather than taking a runtime flag, so the optimiser drops the PV-only bookkeeping from the
+zero-window instantiation, which is the overwhelming majority of nodes.
 
 The pruning set, in the order the node applies it:
 
 1. **Draw and ply-ceiling checks**, then **mate-distance pruning**.
 2. **Transposition cutoff** — a stored score searched at least as deep, whose bound is on
    the right side of the window.
-3. **Reverse futility** — already so far above beta that giving away material could not
-   bring it below.
-4. **Razoring** — at an **all-node**, so far below alpha that the quiescence value is
+3. **Razoring** — at an **all-node**, so far below alpha that the quiescence value is
    returned in place of the search. It is a fail-low cutoff, which is why it sits at the
    node type a fail low is expected of, the way null-move pruning sits at cut-nodes.
-5. **Null-move pruning** — skipped in a pawn endgame, where zugzwang makes "pass" a
-   genuinely bad option and the assumption fails.
+4. **Reverse futility** — already so far above beta that giving away material could not
+   bring it below.
+5. **Null-move pruning** — skipped when the side to move has no piece but pawns, where
+   zugzwang makes "pass" a genuinely good option and the assumption fails.
 6. **Internal iterative reduction** — a PV or cut node with no transposition move has no
    ordering to work with.
-7. Per move: **singular extensions** and multi-cut, **late move pruning**, **futility**,
-   **SEE pruning** for quiets and captures.
-8. **Late move reductions**, with a re-search at full depth when the reduced search beats
+7. **ProbCut**, then the small ProbCut — a capture that beats a raised beta on a shallow
+   search, or a stored lower bound far above beta, prunes the node.
+8. Per move: **late move pruning**, **futility** and **SEE pruning** for quiets and
+   captures, then **singular extensions** and multi-cut.
+9. **Late move reductions**, with a re-search at full depth when the reduced search beats
    alpha.
 
-**A mate hunt changes six of them.** `seek_mate` is one predicate asked of the ROOT — the
-line being searched already scores past `750 + 220000 / d²` at iteration depth `d`, so the
-search is chasing a mate rather than an advantage — and every node under that root window
-reads the same answer. The bar is a curve rather than a step so that a root score stalling
-just below it is still crossed a few iterations later. It is asked once per root window, of
-the score the move brings into it, and held through every re-search of that window, as
-upstream holds it since 513ce0752. While it holds, razoring and the small ProbCut stand down,
-reverse futility prunes only below depth 6 instead of below 19, the singular extension stands
-down entirely, the null move is searched at half its reduction, and a late move is reduced a
-quarter less when it checks and a quarter more when it does not. Every reader exists so the
-tree collapses onto forcing lines instead of re-proving the moves around them; upstream states
-that the trigger's constants are not a tuning knob for playing strength, and they are its.
+**A mate hunt changes six of them.** `seek_mate` is one predicate asked of the ROOT — the root
+move being searched brings a score past `750 + 220000 / d²` (`seek_mate_threshold`) at
+iteration depth `d`, so the search is chasing a mate rather than an advantage — and every node
+under that root window reads the same answer. At a tablebase root the tablebase score alone
+decides it: a decisive one hunts from the first iteration, as upstream's does (bd7666cf4,
+99b07a083). The bar is a curve rather than a step so that a root score stalling just below it
+is still crossed a few iterations later. It is asked once per root window, of the score the
+move brings into it, and held through every re-search of that window, as upstream holds it
+(513ce0752). While it holds, razoring and the small ProbCut stand down, reverse futility prunes
+only below depth 6 instead of below 19, the singular extension stands down entirely, the null
+move is searched at half its reduction, and a late move is reduced a quarter less when it
+checks and a quarter more when it does not. Every reader exists so the tree collapses onto
+forcing lines instead of re-proving the moves around them; upstream states that the trigger's
+constants are not a tuning knob for playing strength, and they are its.
 
 The static evaluation is **corrected** before any of it: five terms record how far the
-evaluation of positions like this one has historically been from what the search found, and
-the node starts from the corrected value. Four are keyed by a summary of the position — the
-pawn structure, the minor-piece configuration, and each side's non-pawn material. The fifth
-is keyed by the moves that led here — three of them, at two, four and six plies back, each
-weighted separately — and where there is no previous move to key on it falls back to a large
-constant rather than to zero: that constant is what the sum looks like when the other four
-have nothing to say.
+evaluation of positions like this one has historically been from what the search found, and the
+node starts from the corrected value. Four are keyed by a summary of the position — the pawn
+structure (judged apart with and without a queen on the board), the minor-piece configuration,
+and each side's non-pawn material. The fifth is keyed by the moves that led here — three of
+them, at two, four and six plies back, each weighted separately — and where there is no
+previous move to key on it falls back to a large constant rather than to zero: that constant is
+what the sum looks like when the other four have nothing to say.
 
 The search **never prints**. It reports through the `InfoSink` trait, which the shell
 implements as UCI `info` lines and a test implements as a no-op. That is what keeps the
 engine crate free of the transport.
 
 Three things are reported: a completed iteration (`depth_finished`), a root with no legal
-moves (`no_moves`), and **the root move now being searched** (`current_move`). The third is
-the one the port nearly lost. Upstream reaches its reporter from inside the node body
-through `main_manager()->updates`, a global; safe Rust has none, so the reporter has to
-travel down the recursion — and rfish had declared the hook, written the `nodes >
-NODES_LIMIT_OUTPUT` guard at the root, and left the body of that guard EMPTY, under a
-comment saying the shell would report it. Nothing did. The whole
-`info depth N currmove X currmovenumber M` line was missing from the port, and no gate could
-see it: the line is printed only past ten million nodes, which no golden, fixture or bench
-reaches.
+moves (`no_moves`), and **the root move now being searched** (`current_move`). Upstream
+reaches its reporter from inside the node body through `main_manager()->updates`, a global;
+safe Rust has none, so the reporter has to travel down the recursion. No gate sees the
+`info depth N currmove X currmovenumber M` line: it is printed only past `NODES_LIMIT_OUTPUT`
+nodes, which no golden, fixture or bench reaches, so the unit tests beside
+`the_root_announces_each_move_past_the_output_threshold` in `worker.rs` are what hold it.
 
 **How it travels is a measurement, not a taste.** Upstream's announcement sits under
 `if (rootNode && ...)`, and `rootNode` is a template constant — so the block, the global it
 names and the cost of reaching it are all deleted from every instantiation but the root's.
-Carrying a live pointer down rfish's recursion instead is not free, and `perf-budget`
-priced two ways of doing it against a `bench` the change cannot move by a single node:
+Carrying a live pointer down rfish's recursion instead is not free, and `perf-budget` at
+avx2 priced two ways of doing it against a `bench` the change cannot move by a single node —
+on the tree of a5b4ace, so the totals are that tree's and only the deltas carry over:
 
 | how the reporter reaches the root | instructions | delta |
 |---|---|---|
@@ -325,12 +319,13 @@ priced two ways of doing it against a `bench` the change cannot move by a single
 | the same, with the table hoisted into a local | 1,506,439,589 | +0.0408% |
 | `N::Announcer`: the sink at `Root`, `()` everywhere else | 1,505,856,945 | **+0.0021%** |
 
-The tolerance is 0.005%, so the first two are gates-red and the third is not. `Announces`
-is a second associated type beside `NodeKind::Quiescent`, and its zero-sized arm is the
-whole point: Rust passes no register and no stack slot for `()`, and `Announce for ()` is
-an empty body, so a non-root node emits exactly the code it emitted before. It is a second
-trait rather than a field on `NodeKind` because `NodeKind` lives in the board zone and the
-sink lives in the search zone — the search may name the board's types, and not the reverse.
+The tolerance is 0.005%, so the first two are gates-red and the third is not. `N::Announcer`,
+the associated type of the `Announces` trait, sits beside `NodeKind::Quiescent`, and its
+zero-sized arm is the whole point: Rust passes no register and no stack slot for `()`, and
+`Announce for ()` is an empty body, so a non-root node emits no code for the announcement at
+all. It is a second trait rather than a field on `NodeKind` because `NodeKind` lives in the
+board zone and the sink lives in the search zone — the search may name the board's types, and
+not the reverse.
 
 Hoisting the table into a local measuring **worse** than reading it through the context is
 worth keeping in mind before the next such reformulation: it is the same shape as the
@@ -348,10 +343,10 @@ the counter publication in `do_move`, which is on a cadence of its own.
 ## Singular extensions, and the two bugs they introduced
 
 If the transposition move is much better than every alternative, the node hinges on it and
-it is searched a ply deeper. "Much better" is measured by re-searching the node with that
-move **excluded**, at half depth and a zero window. Three outcomes:
+it is searched deeper. "Much better" is measured by re-searching the node with that move
+**excluded**, at half depth and a zero window. Three outcomes:
 
-- everything else falls short → **extend** by a ply;
+- everything else falls short → **extend** by one to three plies, by how far it falls short;
 - the node still fails high without it → **multi-cut**: more than one move works, so the
   whole subtree can be skipped;
 - neither, at a node expected to fail high → **reduce** the move in favour of the others.
@@ -361,45 +356,47 @@ move **excluded**, at half depth and a zero window. Three outcomes:
 **Multi-cut also feeds the correction history.** The excluded-move search returning above
 beta says the static evaluation was low, and outside check that difference is recorded the
 way a completed search records one. Two details are upstream's and are load-bearing: the
-bonus is weighted by the SINGULAR depth — the depth the evidence came from, not the depth of
-the node handing it back — and it is clamped to a quarter of `CORRECTION_LIMIT` at both
-ends, so one multi-cut cannot move a table entry as far as a real search would.
-`multicut_correction_bonus` is a free function precisely so a test can pin both boundaries;
-a node count moves when any term changes but cannot say which one did.
+bonus is a flat fraction of how far the search beat the evaluation, with no depth in it
+(upstream 49ea5ded3), and it is clamped to a quarter of `CORRECTION_LIMIT` at both ends
+before a last scaling, so one multi-cut cannot move a table entry as far as a real search
+would. `multicut_correction_bonus` is a free function precisely so a test can pin both
+boundaries; a node count moves when any term changes but cannot say which one did.
 
-**The reduction is a single -3.** It used to be two arms — 3 when the transposition move was
-assumed to fail high over beta, 2 when the node was merely a cut node. Upstream collapsed
-them, so either condition now reduces by 3 and the -2 arm no longer exists.
+**The reduction is a single -3**, whether the transposition move is expected to fail high
+over beta or the node is merely a cut node.
 
-Two bugs came out of adding it, and both are worth knowing because neither was caught by
-anything except running the thing:
+Two invariants hold it up, and only running a search exercises either:
 
-- **The extension must not clamp the child's depth UP.** Writing `new_depth.clamp(1, depth)`
-  made a depth-1 node recurse into a depth-1 child forever. Zero is what drops into
-  quiescence, and clamping it away removed the search's base case. Every test was a search,
-  so every test hung.
+- **The extension must not clamp the child's depth UP.** `new_depth.clamp(1, depth)` makes a
+  depth-1 node recurse into a depth-1 child forever: zero is what drops into quiescence, and
+  clamping it away removes the search's base case. Every search test hangs on it.
 - **The child's principal variation must be cleared before each move.** A child that ends in
-  quiescence writes no PV, and without the clear the parent spliced in the line a DIFFERENT
-  sibling left behind — producing a reported PV whose moves were not legal from the root.
-  That one a test did catch.
+  quiescence writes no PV, and without the clear the parent splices in the line a DIFFERENT
+  sibling left behind — a reported PV whose moves are not legal from the root.
 
 ## What is not faithful yet
 
-The pruning set, the constants and the reduction model are all upstream's now, and the bench
+The pruning set, the constants and the reduction model are upstream's, and the bench
 signature is upstream's own number rather than rfish's — see [CONTRIBUTING.md](../CONTRIBUTING.md),
 "One number, and what a diff against it means". Every entry matches node for node, and so does
 every `bestmove` and `ponder` move, which is what makes a diff a porting regression rather
 than a tuning difference.
 
-The time manager, the strength limiter and pondering are no longer on that list: the clock
-model is `timeman.cpp` line for line, `Skill` is upstream's, and `ponderhit` converts a
-ponder into a real search while honouring a budget that ran out on the opponent's clock.
-None of them touch the signature, because a fixed-depth bench never consults a clock.
-`tools/cases/timeman.uci` is the golden that does: one search under `nodestime`, so the clock
-is a node count and its stopping depth is deterministic, re-derived from upstream. It is the
-case that found the iteration counting a best-move change the root search had already
-counted, which over-bought time on every unstable move and which no fixed-depth gate could
-reach.
+The time manager, the strength limiter and pondering are upstream's too: the clock model is
+`timeman.cpp` line for line, `Skill` is upstream's, and `ponderhit` converts a ponder into a
+real search while honouring a budget that ran out on the opponent's clock. None of them touch
+the signature, because a fixed-depth bench never consults a clock. `tools/cases/timeman.uci` is
+the golden that does: one search under `nodestime`, so the clock is a node count and its
+stopping depth is deterministic, re-derived from upstream. It is the one case that sees a
+best-move change counted twice — by the root search and again by the iteration — which
+over-buys time on every unstable move and which no fixed-depth gate reaches.
+
+**The histories are not shared between threads, and upstream's are.** Upstream's
+`SharedHistories` (`history.h`) holds the continuation, pawn and correction histories once per
+NUMA node, sized by that node's thread count and written by every thread on it; here each
+`SearchWorker` owns all of them in its own `Histories`. One thread searches the same tables at
+the same size, so the anchor and every single-threaded gate are blind to it. Unimplemented —
+[multithreading.md](multithreading.md) carries what it costs.
 
 ## The gates
 
@@ -427,23 +424,26 @@ left anything behind. This runs the same two positions twice in one process with
 node, so anything the reset misses shows as a divergence: a history table, a stack entry, a
 correction bank, a root-move field, a time-manager carry-over.
 
-It is **upstream's own `tests/reprosearch.sh`**, which this port had never taken, and the
-budget progression is upstream's — `100 * 3^i / 2^i` for i in 1..=20. The budgets are not
+It is **upstream's own `tests/reprosearch.sh`**, and the budget progression is upstream's —
+`100 * 3^i / 2^i` for i in 1..=20. The budgets are not
 round numbers at any step on purpose: each one stops the search at a different point.
 
 What it cannot see: whether those node counts are the RIGHT ones, which is `signature`'s
 question, and what a second thread would do to them. It runs at the default thread count, and
 a Lazy-SMP search is not node-reproducible — no gate can make it so.
 
-Upstream's version drives the engine through `expect` and, before that was repaired, a
-missing interpreter left `grep` matching nothing, `awk` rejecting nothing, and the script
-printing `reprosearch testing OK` having checked nothing at all. This one drives the binary
-the way every other gate here does, so there is no interpreter to be absent and no pipeline
-whose exit status belongs to its last stage — and a round that reports fewer than four
-searches is the failure it looks like rather than a vacuous pass.
+Upstream's version drives the engine through `expect` and a pipeline, and relies on
+`set -o pipefail` to notice a missing interpreter — without it `grep` matches nothing, `awk`
+rejects nothing, and the script prints `reprosearch testing OK` having checked nothing at all.
+This one drives the binary the way every other gate here does, so there is no interpreter to
+be absent and no pipeline whose exit status belongs to its last stage — and a budget whose
+script answers fewer than four searches is the failure it looks like rather than a vacuous
+pass.
 
 Seen to FAIL by mutation, and `negative-control` carries the row: with `ucinewgame` no longer
-clearing the worker histories, 33 of 40 searches diverge and it names each one —
+clearing the worker histories, 33 of 40 searches diverged and it named each one — output from
+an earlier tree, whose counts move with the search; `cargo xtask negative-control repro-search`
+re-derives it —
 
 ```text
 differs 332525 nodes, `position startpos`: 332529 nodes before ucinewgame, 332595 after

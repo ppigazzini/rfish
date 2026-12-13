@@ -44,14 +44,18 @@ See [idiomatic-rust.md](idiomatic-rust.md) §3.
 | `SharedState` (stop flag, node and tbhit counters) | `Arc`, atomics | a stop from the UCI thread reaches a searching thread without a lock and without either side blocking |
 | `SearchWorker` (position, histories, stack) | `&mut`, one per thread | the scope proves each is exclusive |
 | `Position`, `Limits` | `&`, read-only for the search's duration | cloned into each worker at the start |
+| `Network`, `TableRegistry` | `Arc`, read-only | nothing writes the weights or the table index during a search |
 
-Nothing else crosses a thread boundary. There is no lock in the engine crate.
+Nothing else crosses a thread boundary. The one lock in the engine crate is
+`TbTable::load_lock` in `platform/syzygy/table.rs`, which serialises a tablebase file's
+one-time load so two threads probing it at once do not both read it; the search takes no
+other.
 
 ## The threads vote
 
 The move played is the one the pool AGREES on, not the one thread 0 happened to end on:
-each thread contributes `(score - worst + 14) * depth` to its choice, summed across the
-threads that picked it.
+`elect` in `threads.rs` has each thread contribute `(score - worst + 14) * depth` to its
+choice, summed across the threads that picked it, and breaks a tie by depth, then score.
 
 Two parts of that are load-bearing. Offsetting by the worst score keeps every weight
 non-negative, so a deeply searched losing move cannot outvote a shallow winning one by sign
@@ -60,8 +64,15 @@ score equals the worst contribute nothing, and a lone slightly-higher score outv
 threads that agree.
 
 With one thread there is nothing to vote on and the result is thread 0's, which is what
-keeps `Threads 1` deterministic. `MultiPV` is excluded, because the caller asked for a
-ranked list rather than a single answer.
+keeps `Threads 1` deterministic. A `depth` limit and an active strength handicap skip the vote,
+as upstream's do, and so does `MultiPV` above one, which upstream's does not.
+
+**The vote is not upstream's.** `ThreadPool::get_best_thread` at the pin weighs each thread by
+`score - worst + 14` with no depth factor, keeps the vote under `MultiPV`, prefers an exact
+decisive score over any vote and the shortest mate or tablebase conversion among those, never
+elects a losing score by vote, and breaks a tie by the longer PV. Unimplemented: a
+multi-threaded search can play a move upstream's would not, and no gate sees it — every
+node-count gate runs one thread, and `tsan` runs a `depth` limit, which skips the vote.
 
 ## Determinism
 
@@ -89,6 +100,13 @@ away for a configuration change would cost strength for no reason.
   pinning, so it is **blocked** rather than pending, and the shell reports thread
   *distribution* where upstream reports *binding* rather than implying a guarantee it cannot
   make. [platform.md](platform.md) has the full reasoning.
+- **No shared histories.** Upstream's `SharedHistories` (`history.h`) holds the continuation,
+  pawn and correction histories once per NUMA node, sized by that node's thread count rounded
+  up to a power of two, and every thread on the node reads and writes them; here each
+  `SearchWorker` owns all of them in its own `Histories`. One thread searches the same tables
+  at the same size, so the anchor cannot see it; with more, the helpers learn nothing from
+  each other through those tables and each keeps one thread's sizes. Unimplemented, not
+  blocked: relaxed atomics are safe Rust.
 
 Pondering IS here. `Ponder` buys the current move a quarter more time; a budget that runs
 out while pondering sets a flag rather than stopping, because only the GUI can end a ponder;
@@ -103,11 +121,12 @@ not blind to it.
 
 | gate | what it proves here | owned by |
 |---|---|---|
-| `tsan` | a four-thread search under ThreadSanitizer: the table, the counters and the vote, on the paths a real search takes | [tooling-ci.md](tooling-ci.md) |
+| `tsan` | a four-thread `bench` under ThreadSanitizer: the table and the counters, on the paths a real search takes — not the vote, which a `depth` limit skips and which runs after the join | [tooling-ci.md](tooling-ci.md) |
 | `repro-search` | what a completed search leaves for the next one — at ONE thread, which is the limit of the row | [engine-search.md](engine-search.md) |
 | `test` | the vote over a constructed candidate set, and that a resized pool keeps at least the main thread and still searches — both in-process, at 1 and 3 workers | [tooling-ci.md](tooling-ci.md) |
 
-A worker is ~15.6 MB resident, so a harness must never drive `Threads` near the option's
-declared maximum — that is `Threads 1024`, ~16 GB, and it has taken this box down. Keep every
-harness at 1, 2, 8 or 16 and test the bounds as a pure function; [shell.md](shell.md)
+A worker's `Histories` alone is tens of megabytes — the pawn and continuation tables, sized in
+`search/history.rs`, dominate — so a harness must never drive `Threads` near the option's
+declared maximum: `Threads 1024` is tens of gigabytes, and it has taken this box down. Keep
+every harness at 1, 2, 8 or 16 and test the bounds as a pure function; [shell.md](shell.md)
 owns the rule and the option surface it applies to.

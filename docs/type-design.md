@@ -50,8 +50,8 @@ its type existed and is now a compile error:
 | the tablebase root probe's two flags, swapped | a won position ranked as drawn, or every win ranked alike — see below |
 
 None of those is hypothetical: each was reachable, and each has been broken on purpose to
-confirm the compiler rejects it. The last one is the newest and shows the shape at its
-plainest: `root_probe(pos, rule50: bool, rank_dtz: bool)` carried the whole distinction between
+confirm the compiler rejects it. The last one shows the shape at its plainest:
+`root_probe(pos, rule50: bool, rank_dtz: bool)` carried the whole distinction between
 its two flags in argument position, and **both inversions are silent** — `rule50` changes the
 VERDICT a table gives, since a cursed win becomes a win, while `rank_dtz` changes whether
 distance ranking happens at all. `Rule50{Ignore, Apply}` and `RankDtz{No, Yes}` make the swap
@@ -64,11 +64,11 @@ expected `Rule50`, found `RankDtz`
 
 The flag is a type from the option that sets it down to the probe that reads it, so no call
 site converts and there is no `bool` left to transpose. It costs nothing —
-`budget-ab` reads −6 instructions at an unmoved node count — but `codegen-equiv` reports three
-symbols changed by one to three instructions each, so it is **not** a pure refactor by that
-gate's standard and this page does not claim to be one. A `#[repr(u8)]` with pinned
-discriminants was tried to get the identity back and did not change the count, so it was
-dropped rather than kept as decoration.
+`budget-ab --tier avx2` read −6 instructions at an unmoved node count when it landed — but
+`codegen-equiv` reported three symbols changed by one to three instructions each, so it is
+**not** a pure refactor by that gate's standard and this page does not claim to be one. A
+`#[repr(u8)]` with pinned discriminants was tried to get the identity back and did not change
+the count, so it was dropped rather than kept as decoration.
 
 ### It finds defects, not only prevents them
 
@@ -102,14 +102,16 @@ and the replacement shape is sometimes better:
   `do_move` path.
 - **A clamp that belongs to the table can be a const parameter.** Moving `apply_gravity`'s
   limit out of the argument list removed the swap *and* an argument from every history update.
-- **Splitting an index space can force a better loop.** `fold_psqt` paired a weight table with
-  an index slice at runtime, a shape that only typechecks while both index spaces share a
-  type. Writing the two out separately was **−8.08M at sse41**.
+- **Splitting an index space can force a better loop.** `fold_psqt`, the fold of a PSQT head
+  the net no longer has, paired a weight table with an index slice at runtime, a shape that
+  only typechecks while both index spaces share a type. Writing the two out separately was
+  **−8.08M at sse41**.
 
 And it costs, in one specific and now-understood way — see [the cost rule](#the-cost-rule).
-Across the whole domain the ledger is **avx2 +0.37%, sse41 −0.21%**, plus that 22.2M of
-startup neither figure includes. The point is not that types are free; it is that the
-direction is not predictable from the source and must be measured at both tiers.
+Across the whole domain `perf-budget` read **avx2 +0.37%, sse41 −0.21%** against the untyped
+tree when the domain was typed, plus that 22.2M of startup neither figure includes — a
+measurement of that change, not of the tree today. The point is not that types are free; it
+is that the direction is not predictable from the source and must be measured at both tiers.
 
 ### It makes the conversions visible to a reviewer
 
@@ -189,7 +191,7 @@ graph LR
   PosKey -->|"for_tt(rule50)"| TtKey --> TT["the transposition table"]
   PosKey --> ACC["the NNUE accumulator"]
   PosKey -->|"PosKey ^ PosKey"| MoveKey --> CK["the cuckoo table"]
-  PawnKey --> P1["the pawn counter"]
+  PawnKey --> P1["the pawn counters"]
   MinorKey --> P2["the minor counter"]
   NonPawnKey --> P3["that side's counter"]
   MaterialKey --> TB["Syzygy discovery"]
@@ -202,11 +204,12 @@ the counters of one table through accessors that each take only their own key --
 also takes whether a queen is on the board, which picks one of its two counters.
 
 **The absence of crossings is the design.** Eight index types, eight tables, one arrow each,
-and each index built by exactly one function. Before the split, five of the seven travelled as
-`usize` and two as `u32`, so any of them reached any table. Two of the pairs genuinely overlap
-in range — the correction plane space is a subrange of the continuation space, and the
-king-piece index space is a prefix of the threat-and-pawn-pair one — which is what makes a
-swap read a real entry of the wrong table rather than fail.
+and none of the eight can be built except through its own module's constructors, because every
+field is private. Unwrapped, the seven flat ones are each a bare unsigned integer, so any of
+them would reach any table. Two of the pairs genuinely overlap in range — the correction plane
+space is a subrange of the continuation space, and the threat-and-pawn-pair index space is a
+prefix of the king-piece one — which is what makes a swap read a real entry of the wrong table
+rather than fail.
 
 ## Denotation: a type is a set of values
 
@@ -218,9 +221,10 @@ That is why the constructors matter more than the methods, and why they follow o
 tiers:
 
 - **Checked construction** — the argument is a quantity the *caller* computed, so it can be
-  computed wrong: `Square::new`, `Square::make`, `File::new`, `Rank::new`,
-  `Color::from_index`, `PieceType::from_index`. These panic, and a panic means a corrupt board
-  rather than bad input.
+  computed wrong: `Square::new`, `File::new`, `Rank::new`, `Color::from_index`,
+  `PieceType::from_index`. These panic, and a panic means a corrupt board rather than bad
+  input. `Square::make` needs no check of its own: its `File` and `Rank` were checked where
+  they were made.
 - **Raw reconstruction** — the argument is an encoding *this module produced*, read back out
   of a packed record: `Move::from_raw`, `Piece::from_raw`, `CastlingRights::from_raw`,
   `Bound::from_raw`, `Bitboard::from_bits`. Total where every bit pattern is a valid encoding,
@@ -267,16 +271,16 @@ type without a second newtype, because the *difference operator* produces it.
 
 The places that genuinely sum two scores are the weighted blends toward beta. Those are
 components of one score rather than two scores, and each says `Value::new` at the line where
-that is decided. `Add<Value>` is absent so that every one of them is visible. The NNUE's PSQT
-and positional heads were another until upstream's SFNNv17 removed the PSQT head.
+that is decided. `Add<Value>` is absent so that every one of them is visible.
 
 ## Quantities: what a history bonus is
 
 `Bonus` is a different quantity from `Value`, and it is not affine. It is an *update* to a
 history table: clamped to that table's limit, produced by a depth-scaled formula, meaningless
-outside `apply_gravity`'s rule. Its operators are scale, divide, negate and compare, and there
-is no `Add<Bonus>` because two bonuses are never summed — they are applied one after the
-other.
+outside `apply_gravity`'s rule. Its operators are scale, divide, offset by an `i32`, negate and
+compare, plus a `>>` that stands for the division only where the call site proves the bonus
+non-negative. There is no `Add<Bonus>` because two bonuses are never summed — they are
+applied one after the other.
 
 The table's clamp is a **const parameter** of `apply_gravity`, not an argument, and that is a
 design decision rather than a convenience. The clamp belongs to the table; every caller passed
@@ -292,9 +296,9 @@ codomains:
 | expression | scales into |
 | --- | --- |
 | `(133 * depth - 85).min(1379)` | a `Bonus` |
-| `alpha - 483 - 318 * depth * depth` | a `Value` margin |
+| `alpha - 339 * depth` | a `Value` margin |
 | `beta - 14 * depth - 46 * i32::from(improving) + 368` | a `Value` margin |
-| `(3 + depth * depth) / (2 - i32::from(improving))` | a move COUNT |
+| `(3 + depth * depth) >> (1 - u32::from(improving))` | a move COUNT |
 | `history < -4346 * depth` | a history magnitude |
 | `r += r * 268 / (256 * depth + 286)` | a reduction denominator |
 
@@ -310,20 +314,27 @@ leave depth a scalar and say why.
 
 ## Index spaces: a bound the compiler can see
 
-Four families, and the design question is the same for each: *which set does this integer
+Five families, and the design question is the same for each: *which set does this integer
 index, and can the compiler tell?*
 
 - **`StackIx`** — a slot in the search stack. This is the port's own addressing: where
   upstream walks a `Stack*` pointer, rfish carries an index, because a pointer does not
-  survive borrow checking while `&mut self` is live
-  ([idiomatic-rust.md](idiomatic-rust.md)). That makes it the one piece of addressing no
-  upstream diff can check, which is precisely why it earns a type. The lookback is `back(n)`
-  rather than `-`, so walking back up the line is a named operation; `pre_root(i)` is separate
-  because the sentinel slots below the base hold no node.
+  survive borrow checking while `&mut self` is live ([AGENTS.md](../AGENTS.md)). That makes
+  it the one piece of addressing no upstream diff can check, which is precisely why it earns
+  a type. The lookback is `back(n)` rather than `-`, so walking back up the line is a named
+  operation; `pre_root(i)` is separate because the sentinel slots below the base hold no node.
 - **`ContKey`, `CorrKey`, `PawnRow`** — three flat plane indices into three
   `PieceToPlane`-shaped tables. Three types rather than one because the correction space is a
   *subrange* of the continuation space: a swap reads a real plane of the wrong table and never
   panics.
+- **`CaptureKey`** — the one key here that is not a single integer: the mover, the
+  destination, whether the opponent attacks it, and what stands on it, which together pick one
+  capture-history counter. `CaptureKey::of` reads all four off the board BEFORE the move, and
+  `CaptureHistory::get` and `update` take the key and nothing else, so no call site spells the
+  parts out. The type does not stop `of` being called after the make, where an en-passant
+  capture names a captured pawn and a capture-promotion the promoted piece; what keeps the
+  two readers that run after the make on the pre-move key is `StackEntry::capture_key`,
+  written ahead of each capture the main moves loop and ProbCut make.
 - **`KaIndex`, `TpIndex`** — the two NNUE feature index spaces. `k32h3_index` addresses the
   king-piece weight table; `threat_index` and `pawn_pair_index` address a second, shared
   table. `TpIndex::pawn_pair` adds the base and is the only thing that does, so the
@@ -392,13 +403,13 @@ fail on purpose.
   admitted `PV = false, ROOT = true` — a non-PV root, which no call site produced. `NodeKind`
   is sealed, so the fourth combination cannot be named and a fifth kind cannot be added from
   outside; `qsearch::<Root>` does not compile, because quiescence is never entered at the root.
-- A boolean passed positionally where the name was the content: `cut_node`, and the two halves
-  of a continuation plane's quadrant.
+- A boolean passed positionally where the name was the content: `cut_node`, typed `Expect`,
+  and the two halves of a continuation plane's quadrant, typed `InCheck` and `WasCapture`.
 - A wall-clock reading compared against a search bound. Under `nodestime` the bounds count
-  nodes, so `elapsed_time()` and `elapsed(nodes)` measure different things; they used to be
-  one type and a `bool` stored beside the bounds was said to prevent the confusion. It did
-  not — the bounds now live inside the enum that names their unit, and reporting has its own
-  type.
+  nodes, so `wall_elapsed()` and `elapsed(nodes)` measure different things: the first returns
+  a `WallMillis`, for reporting only, and the bounds are `Elapsed` values held inside `Budget`,
+  whose arm names their unit. Neither compares with the other, so no `bool` beside the bounds
+  has to be remembered.
 - A widened domain type. `board/types.rs` closes with a `const` block asserting each width
   against the *relationship* that implies it, so the assertion cannot go stale:
   `PIECE_NB == COLOR_NB * 8` because a piece is `colour << 3 | type`, and
@@ -406,14 +417,15 @@ fail on purpose.
 
 ## What a compile error does NOT stop
 
-A page that omits its own boundary invites over-trust, and twenty types are exactly the kind
-of thing that invites it.
+A page that omits its own boundary invites over-trust, and a domain of this many newtypes is
+exactly the kind of thing that invites it.
 
-**A wrong index that is in range.** Every index type here is a newtype over an integer, not a
-refinement over a range. `ContKey` stops a correction plane reaching the continuation table;
-it does not stop the *wrong* continuation plane reaching it. The Syzygy prober is the sharpest
-case — an index computed one off there returns a confident wrong verdict, and `TbFile` narrows
-which space the index lives in, not which entry.
+**A wrong index that is in range.** Every index type here is a newtype over an integer —
+`CaptureKey` over four small fields — not a refinement over a range. `ContKey` stops a
+correction plane reaching the continuation table; it does not stop the *wrong* continuation
+plane reaching it. The Syzygy prober is the sharpest case — an index computed one off there
+returns a confident wrong verdict, and `TbFile` narrows which space the index lives in, not
+which entry.
 
 **A transposition between two arguments of the same type.** A newtype stops a `Ply` reaching a
 `GamePly` parameter; it does nothing about two arguments that are *both* `Square` —
@@ -431,7 +443,7 @@ protection is at the call boundary, where the two slice pairs are arguments.
 are invisible to perft: C++'s signed-to-unsigned conversion changing a division from
 truncating to flooring; two generators emitting the same set in a different *order*; a key
 that omits the halfmove clock past move 14; a state update that "obviously" belongs and does
-not. [idiomatic-rust.md](idiomatic-rust.md) owns those.
+not. [AGENTS.md](../AGENTS.md) owns those.
 
 **A niche.** `Option<Square>` is two bytes, not one. Giving `Square` a niche needs either a
 64-variant enum — whose construction sits on `Bitboard::pop_lsb`, the hottest line in the
@@ -442,7 +454,7 @@ construct and this workspace forbids it.
 
 ## The cost rule
 
-Measured across the whole domain, at two `--arch` tiers, with `cargo xtask perf-budget`:
+Measured across the whole domain, at two tiers (`--tier`), with `cargo xtask perf-budget`:
 
 > **A newtype is free while the value is CARRIED — produced, stored, passed, indexed with. It
 > can cost when many instances are LIVE AT ONCE inside one large function**, because that is a
@@ -461,8 +473,9 @@ Two practical consequences:
   regressing the other.
 - **When a type split forces a loop to be rewritten, measure the split and the rewrite
   separately.** They are different changes with different justifications, and the rewrite is
-  usually the whole movement. [tooling-ci.md](tooling-ci.md) has the instruments,
-  including how to get release codegen with symbols so a diff has something to attribute to.
+  usually the whole movement. [performance.md](performance.md) has the instruments,
+  including `--profile profiling`, release codegen with the symbol table kept, so a diff has
+  something to attribute to.
 
 ## Adding a type
 

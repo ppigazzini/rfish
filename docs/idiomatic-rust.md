@@ -45,9 +45,10 @@ the whole `StateInfo`.
 
 ## 2. The transposition table: keep the race, drop the UB
 
-**Upstream.** The table is a raw allocation. Every thread writes 10-byte entries without
-synchronisation, and a reader may see a half-written entry. The design absorbs that: the
-stored `key16` is checked first, and a torn entry almost never matches.
+**Upstream.** The table is a raw allocation. Every thread writes 8-byte entries and their
+key tags without synchronisation, and a reader may see a half-written entry. The design
+absorbs that: the stored 21-bit key tag is checked first, and a torn entry almost never
+matches.
 
 That is a data race in both languages' formal terms. C++ gets away with it because nothing
 checks; Rust would need `unsafe` to reproduce it literally.
@@ -60,12 +61,13 @@ defined semantics and ThreadSanitizer stays quiet.
 **The layout is upstream's to the byte.** A cluster is 32 bytes holding three entries,
 because the number of clusters a `Hash` setting buys is `mb * 1024 * 1024 / 32`, and *that
 number decides which positions collide*. A larger cluster would change the collision
-pattern and therefore the node count. Three 10-byte entries are packed into four `u64`
-words with no field straddling a word:
+pattern and therefore the node count. Upstream's cluster is a word of three 21-bit key tags
+followed by three 8-byte entries, and each of those is one `u64` here, so no field straddles
+a word (`search/tt.rs`):
 
 ```text
-word[0..3]  entry i: key16 | move16 | value16 | eval16
-word[3]     byte 2i = depth8, byte 2i+1 = gen_bound8, bytes 6..8 unused
+keys        bits 21i..21i+21 = entry i's key tag, bit 63 unused
+entry[i]    depth8 | gen_bound8 | move16 | value16 | eval16
 ```
 
 **What it cost.** A `Relaxed` atomic load compiles to the same instruction as a plain load
@@ -107,14 +109,14 @@ the search makes and unmakes moves between calls to `next_move()`. That is fine 
 impossible in Rust: the picker's `&Position` would conflict with the `&mut Position` that
 `do_move` needs.
 
-**rfish.** `MovePicker` stores no references. `next()` takes `&Position` and `&Histories`
-at every call, and the continuation planes are passed as `ContKey` — plain `Copy` data
-naming which plane to look up, not a reference to it.
+**rfish.** `MovePicker` stores no references. `next_move()` takes `&Position`, `&Histories`
+and the worker's `&mut MoveBuf` at every call, and the continuation planes are passed as
+`ContKey` — plain `Copy` data naming which plane to look up, not a reference to it.
 
 This is the one place the borrow checker changed the *shape* of a type rather than its
 implementation, and it is worth knowing that it is forced rather than chosen.
 
-**What it cost.** Four extra arguments per call, all in registers. The plane lookup happens
+**What it cost.** Three extra arguments per call, all in registers. The plane lookup happens
 per scoring pass instead of once per node, which is a handful of index operations.
 
 ---
@@ -130,8 +132,9 @@ is undefined.
 The Zobrist tables go further and are **`const`-evaluated**: `static TABLES: Tables =
 build();`. They exist before `main`, cost nothing at startup, and cannot be read half
 built. The magic tables are not const-evaluated because the magic *search* is a loop over
-88 772 table entries with a subset enumeration inside it, which is more const-eval than is
-comfortable; the ray tables are `LazyLock` for symmetry with them.
+`ROOK_TABLE_SIZE + BISHOP_TABLE_SIZE` table entries (`board/attacks.rs`) with a subset
+enumeration inside it, which is more const-eval than is comfortable; the ray tables are
+`LazyLock` for symmetry with them.
 
 **What it cost — measured, after this page claimed otherwise.** This section used to say
 that every access after the first is "one already-resolved branch the predictor gets for
@@ -205,8 +208,8 @@ preference. The kernels use it where a measurement says it pays
 (`crates/rfish-engine/src/eval/nnue/layers.rs`,
 `crates/rfish-engine/src/eval/nnue/transformer.rs`) and stay **ordinary loops over
 fixed-size arrays** where it does not, which is most places: LLVM vectorises those under
-`-C target-cpu`, and §11 carries the explicit rewrite that cost **+177M** by replacing a fold
-LLVM was already emitting well.
+`-C target-cpu`, and [engine-eval.md](engine-eval.md)'s ledger carries the explicit rewrite
+that cost **+177M** by replacing a fold LLVM was already emitting well.
 
 `cargo xtask build --arch <tier>` sets the target CPU; the default build sets nothing,
 because the bench anchor has to be reproducible on a machine nobody here owns. That default
@@ -223,7 +226,7 @@ would have been measuring a cost only one side paid. Diffing the feature sets re
 for a **1.48x** speedup measured as an A/B on the same machine under the same load
 (31.34/31.58/30.80 s of user CPU before, 21.35/20.29/21.23 s after).
 
-That ratio is the only NNUE speed number in this repository, and the restriction is
+That ratio is the only NNUE speed number on this page, and the restriction is
 deliberate. A ratio between two arms measured under identical conditions survives a noisy
 machine; an absolute nodes-per-second figure does not, and an earlier draft of this section
 carried one taken while five cores were busy with something else. It was wrong by a large
@@ -239,7 +242,7 @@ one** — §17 and §18 are the shapes that moved it, and
 
 So the constraint's cost on this axis is **measured, not open**. What is still open is how
 much of the remainder is reachable at all; do not cite this section for a number, cite the
-row in 03 that carries one.
+row in [engine-eval.md](engine-eval.md) that carries one.
 
 ---
 
@@ -354,12 +357,12 @@ Keep this list current. Re-deriving a dead idea costs a session.
 | Splitting `next_move` so only the generating stages carry a frame | **Refuted, in all THREE shapes it was built in**, bit-exact at avx2 each time: the walking half out of line **+0.1845%**, that half `inline(always)` into a `next_move` LLVM then folds into `node` at nine sites **+0.2844%**, and `next_move` forced out of line with the walk folded into it — ../Stockfish `refish` `602d92e6`'s exact emitted shape — **+0.3383%**. Half its motivation does not exist here: the `MoveBuf` is owned by the WORKER (§9), so `next_move` never held the 512-byte move list that made their frame worth splitting, and what is left is five pushes and 72 bytes against a call, a return and a second prologue. **Measure what is IN the frame before splitting it.** |
 | Replacing the insertion sorts' ladder with a partition point and a shift | **Refuted on the instruction axis, in BOTH shapes, bit-exact — and the pair LOCATES the mispredicting branch.** The ladder's line carries 156,935 of this port's mispredicts, half again the 101,478 on the limit test the sibling attacks, so it looked like the better target. `partition_point` plus `copy_within` halves them — `init_quiets` 311,230 → **158,649** — and costs **+0.5541% at avx2 and +0.3444% at sse41**. Replacing the `memmove` with a counted shift, to buy the branch win without the call, is worse on BOTH axes: +0.9124% and +0.6444%, and the mispredicts come straight back at 297,016. **So the branch was never the score comparison — it is the shift loop's EXIT, whose trip count is unpredictable however the condition is spelled.** Only a `memmove` removes it, by having no loop at all, and for the one-to-three-entry shifts these sorts perform the call costs more than the prediction it buys. To remove this branch you must remove the loop, and removing the loop costs more than the branch. |
 | Testing the quiet sort's limit four moves at a time with `std::simd` | **Refuted, on BOTH axes, bit-exact.** ../Stockfish `refish` `b896b0292` replaces a per-move `value >= limit` branch — 34% taken, the band no predictor can learn — with one `vpcmpgtd` and a mask walk, and measures −0.0589% to −0.1681% across its four compiler cells. Here it is **+0.0885% at avx2 and +0.1145% at sse41**, and the mispredicts it aims at did not fall: `init_quiets` went 311,230 → 323,996. **The block is free there and cannot be here.** `ExtMove` is eight bytes with `value` in the upper half, so a single 256-bit load holds four of them and `0xAA` drops the halves carrying the move; `ScoredMove` has no guaranteed layout and safe Rust has no way to view a `&[ScoredMove]` as `&[i32]`, so the vector has to be BUILT from four scalar score loads. **A SIMD filter over an array of STRUCTS needs a safe reinterpretation of that array; without one the gather costs more than the branch it removes.** |
-| `std::simd` / `stdarch` intrinsics for the NNUE kernels | **Rejected by constraint**, not by measurement — nightly and `unsafe` respectively. Not a measurement result; do not cite it as one. |
+| `std::simd` / `stdarch` intrinsics for the NNUE kernels | **Rejected by constraint**, not by measurement — nightly and `unsafe` respectively. Not a measurement result; do not cite it as one. The `std::simd` half no longer holds: the dated nightly pin lifted it and the kernels use it where a measurement says it pays (§8). `stdarch` stays out. |
 | Comparing autovectorised NNUE kernels against upstream's intrinsics | **Now worth doing.** The accumulator no longer dominates the way it did; see `docs/engine-eval.md` for the current split. |
 | Recomputing the NNUE accumulator per evaluation | **Superseded, with a measurement.** Diffing the recomputed feature sets is 1.48x faster at a bit-identical node count. Do not go back without beating 21.2 s of CPU on the depth-11 bench. |
 | Optimising the classical evaluation | **Pointless.** It runs only when no net is on disk, and it has a deletion date. |
 | `memmap2` for the Syzygy tables | **Rejected.** The crate's soundness contract cannot be met (a table file can be truncated under the map), and positioned reads behind a block cache give what the mapping actually provides. |
-| Const-evaluating the magic tables | **Not attempted.** 88 772 entries with a subset enumeration each is far more const-eval than the Zobrist tables' ~800 draws; `LazyLock` costs one predicted branch per lookup. Measure before changing. |
+| Const-evaluating the magic tables | **Not attempted.** `ROOK_TABLE_SIZE + BISHOP_TABLE_SIZE` entries with a subset enumeration each is far more const-eval than the Zobrist tables' ~800 draws; `LazyLock` costs one predicted branch per lookup. Measure before changing. |
 | An inline `[ScoredMove; MAX_MOVES]` in the move picker, mirroring upstream's field | **Falsified, with a measurement.** Removes 97 M of allocator traffic, adds 473 M of per-node initialisation — worse than the `Vec` it replaced. Safe Rust cannot leave a buffer uninitialised; reuse one instead (§9). This is about a PICKER-owned buffer built per node. A WORKER-owned `Box<[ScoredMove; MAX_MOVES]>` initialised once is a different thing and it wins — see §14. |
 | A fixed `[DirtyThreat; 96]` for the threat records, mirroring upstream's `ValueList<DirtyThreat, 96>` | **Falsified, with a measurement**, though the bound is upstream's own proven one. Inline in `PlySlot` it cost **+2.83M** — 388 bytes widened the stride of an array of 256 that is indexed per node — and boxed it still cost **+1.96M**. The list is short, so the `Vec`'s capacity check was already cheap. Copying an oracle's data structure is not automatically right; see §14. |
 | Const-generic `GenType` on the move generator, mirroring upstream's `template<GenType Type>` | **Falsified, with a measurement.** Every picker call site passes a literal kind, and the generator tests it ten times, so the fold looked certain. It cost **+2.14M**, rising to **+14.4M** with the pawn generator forced inline alongside it: four specialised copies of the generator execute MORE instructions than one shared body. |
@@ -367,12 +370,12 @@ Keep this list current. Re-deriving a dead idea costs a session.
 | Upstream's **dual hyperbola quintessence**, its `USE_AVX2` slider path, replacing the magic bitboards | **BUILT, bit-exact at both tiers, and falsified on both axes.** +73.7M instructions and +2.05M I1 misses against a D1 read-miss saving of **805,579** — the cache win is real and roughly an order of magnitude too small to pay for the instructions. A magic lookup is a multiply, a shift and one indexed load; the four-lane HQ kernel is fifteen-odd vector ops. See §16.4. |
 | Two independent accumulator chains in the sparse affine walk, mirroring mcfish's `AFFINE_CHAINS = 2` | **Falsified ON THE INSTRUCTION AXIS, at +3.08M — and that is the wrong axis for it.** Chains hide dependency latency; Ir counts retired instructions, so they can only add. Not re-attemptable until this repo has a trustworthy cycle harness. See §10. |
 | Narrowing the pawn-pair `changed` set to zfish's per-board `after & !before` / `before & !after` masks | **Falsified, with a measurement**, at +41K. It is CORRECT — the signature confirms rfish's extra pairs cancel in the fold, which was worth establishing — but on the common pawn move the symmetric difference is already just `{from, to}`, so it saves a handful of emitted pairs and pays four extra `andnot`s on every call. |
-| Upstream's hybrid same-half king-move accumulator path | **Not attempted, for a stated reason.** `halfka_delta` takes ONE king square and assumes base and target share it, so a hybrid path needs a new function re-indexing every piece from the old square to the new — roughly 64 rows. In upstream and zfish that buys skipping a full refresh; here rfish's refresh already starts from a per-king-square cache entry whose halfka diff is usually small, so the hybrid would ADD halfka work. Measure before assuming. |
+| Upstream's hybrid same-half king-move accumulator path | **Built after this row was written, and it pays** — `FeatureTransformer::hybrid`, upstream's `AccumulatorStack::try_hybrid_update` at the pin; [engine-eval.md](engine-eval.md)'s "A king move is a DELTA, not a refresh" carries the measurement. The reason below did not hold, because the hybrid builds no feature set where a refresh must. The row as written: **Not attempted, for a stated reason.** `halfka_delta` (now `k32h3_delta`) takes ONE king square and assumes base and target share it, so a hybrid path needs a new function re-indexing every piece from the old square to the new — roughly 64 rows. In upstream and zfish that buys skipping a full refresh; here rfish's refresh already starts from a per-king-square cache entry whose halfka diff is usually small, so the hybrid would ADD halfka work. Measure before assuming. |
 | Fusing move scoring into generation, because "the siblings have no `generate_append`" | **The PREMISE was false.** mcfish's `score_list()` calls `generate_captures`/`generate_quiets`/`generate_evasions` to build the whole list and then walks it to fill `out[i].value` — exactly rfish's shape. It only looks fused because it is one static function that callgrind folds into `nextMove`. The picker-zone gap is inside the generation loops, not in the pass structure. See §15.6. |
 | Making `Bitboard::iter` borrow instead of copy | **Rejected by design.** Iterating by value is what lets a loop mutate the board it came from, which is upstream's `while (b) pop_lsb(b)` over a local with the local made explicit. |
 | Rewriting the feature transformer's fold and transform in `std::simd` | **Not worth attempting, from the disassembly.** Both already emit upstream's kernel shape — `vpaddw`/`vpsubw`/`vpmovsxbw` in the fold, `vpminsw`/`vpmullw`/`vpsrlw`/`vpackuswb` in the transform — over 136 and 156 `%ymm` operands. Explicit vectors would transcribe what LLVM emits. See §12 — and §17.1, where the ADDRESSING around those same loops was worth 11.6M without touching a kernel. |
-| Upstream's per-move accumulator delta | **Falsified, with a measurement, after being BUILT.** Bit-exact — the anchor and `nnue-check` both held — and it loses: recording costs 85.7M on every `do_move` and the fast path fires on **11%** of evaluations, so it saves 0.47M. The board-zone half is kept and tested; see `docs/engine-eval.md`. |
-| Decoding a LEB128 weight from an eight-byte WINDOW instead of byte by byte, mirroring ../Stockfish's `refish` `90d8dcb9` | **Falsified, with a measurement, twice.** The idea is sound and pays THERE: a continuation bit is a property of the weight, not of the loop, so one `u64` load, a continuation mask and one `trailing_zeros` replace a branch per byte. Here the byte loop is already the shape §9 and §14 left it — walking the OUTPUT with the cursor in registers — at **27 Ir per value against upstream's 30.6**, and the shipped net averages 1.28 bytes per value, so the "few" the window saves on barely exists. Per-value guard: startup 1,077.6M → **1,345.7M**. Guard hoisted and the length arithmetic cheapened: **1,380.1M**, and worse still because the enlarged body stopped inlining into `leb128_i16_groups`, costing the register residency that rewrite had bought. The acceptance test refish states for its own family predicts this: *if the change still does work per item, the work it adds on every item must be smaller than the work it removes on the few.* There was no prohibition left for the window to remove. |
+| Upstream's per-move accumulator delta | **Falsified, with a measurement, after being BUILT.** Bit-exact — the anchor and `nnue-check` both held — and it loses: recording costs 85.7M on every `do_move` and the fast path fires on **11%** of evaluations, so it saves 0.47M. The board-zone half is kept and tested; see `docs/engine-eval.md`. **Superseded:** a per-ply delta built after it is the shape at HEAD — `features::threat_delta` and `pawn_pair_delta`, applied by `FeatureTransformer::roll_forward` from the records `do_move` writes; [engine-eval.md](engine-eval.md) carries how it was made to pay. |
+| Decoding a LEB128 weight from an eight-byte WINDOW instead of byte by byte, mirroring ../Stockfish's `refish` `90d8dcb9` | **Falsified, with a measurement, twice.** The idea is sound and pays THERE: a continuation bit is a property of the weight, not of the loop, so one `u64` load, a continuation mask and one `trailing_zeros` replace a branch per byte. Here the byte loop was already the shape §18.1 and §18.9 left it — walking the OUTPUT with the cursor in registers — at **27 Ir per value against upstream's 30.6**, and the shipped net averages 1.28 bytes per value, so the "few" the window saves on barely exists. Per-value guard: startup 1,077.6M → **1,345.7M**. Guard hoisted and the length arithmetic cheapened: **1,380.1M**, and worse still because the enlarged body stopped inlining into `leb128_i16_groups`, costing the register residency that rewrite had bought. The acceptance test refish states for its own family predicts this: *if the change still does work per item, the work it adds on every item must be smaller than the work it removes on the few.* There was no prohibition left for the window to remove. The LEB128 decode itself went with upstream's SFNNv18 plain-`int8` file. |
 | Making `diff_apply`'s membership tests branchless | **Falsified, with a measurement.** Storing every element and advancing the count by the predicate removes 2.11M conditional mispredicts (2.187 → **1.896** of upstream's) and costs **+62.7M instructions** and **+37.4M data writes**. The branchy form stores only the rare kept element; the branchless one stores every element of BOTH sets. See §13 for why the premise was wrong. |
 
 ---
@@ -490,8 +493,9 @@ specifically, which `std::simd` has no operation for.
 same box, same net and an identical 163,081-node tree, ../zfish retires 1.001 of upstream's
 instructions and ../mcfish 0.877, against rfish's 1.667 — and ../zfish is a SAFE-SIMD port
 with no PGO. A constraint both ports also satisfy cannot be what costs this one 827M
-instructions. What separates them is that both siblings implement upstream's per-move
-accumulator delta and rfish recomputes the feature sets every evaluation. See
+instructions. What separated them, at that measurement, is that both siblings implemented
+upstream's per-move accumulator delta and rfish recomputed the feature sets every evaluation;
+the delta has since landed here too (§11's per-move delta row). See
 [engine-eval.md](engine-eval.md) for the four-way table and the source evidence.
 
 **Explicit `std::simd` in the feature transformer is NOT an open lead.** It is the largest
@@ -533,9 +537,10 @@ at 1,380k, and `worker::node` 855k against upstream's `search` at 1,030k. rfish 
 SEARCH better than upstream does. The excess is all in the evaluation.
 
 **The `Bitboard::iter` row is the design, not the loop.** `while bb != 0 { pop_lsb }` is what
-upstream writes too; rfish simply runs it far more, because it rebuilds the threat set every
-evaluation where upstream delta-updates. That row moves when the per-move delta lands and not
-before — see `docs/engine-eval.md`.
+upstream writes too; rfish ran it far more, because when this was measured it rebuilt the
+threat set every evaluation where upstream delta-updates. The per-move delta has since landed
+(`features::threat_delta`), so this row predates it and needs re-measuring — see
+`docs/engine-eval.md`.
 
 **The `diff_apply` rows look like the textbook case for branchless code, and going branchless
 loses badly.** Writing the element unconditionally and advancing the count by the predicate —
@@ -601,7 +606,7 @@ is, as far as it knows, free to change between them. `Box<[T; N]>` makes it an i
 | the reduction table | **−0.6M** |
 
 Not everything of this shape qualifies. The transposition table's cluster array is sized by
-the `Hash` option and `Position::states` grows with the game; both stay vectors. And the
+the `Hash` option and `Position::prev` grows with the game; both stay vectors. And the
 threat-record list measured WORSE either way (§11) — it is short, so the capacity check was
 already cheap, and inline it widened a struct that is indexed per node.
 
@@ -786,13 +791,15 @@ doc, and every one produces a plausible number rather than an error:
 
 - **A worktree has no net.** `resources/` is gitignored, so a worktree checkout has no
   `.nnue`. Callgrind runs and `cargo xtask signature` then silently use the CLASSICAL
-  evaluation — signature reads 3454359 rather than the anchor. Two lanes read that as their own patch
-  breaking bit-exactness. Fix before anything else:
+  evaluation — signature reads the classical tree's count rather than the anchor. Two lanes
+  read that as their own patch breaking bit-exactness. Fix before anything else:
   `mkdir -p resources && ln -sf <main>/resources/nn-*.nnue resources/`
 - **`cargo xtask signature` rebuilds `target/release/stockfish` at the DEFAULT arch**, wiping
   an `--arch avx2` binary. Copy the binary out before running any gate.
-- **`cargo xtask nnue-check` and the `tb` gate need `../Stockfish`**, resolved from the
-  workspace root, which does not exist from inside a worktree. They SKIP with exit 2. A
+- **`cargo xtask nnue-check` and the `tb` gate need a built upstream oracle.** That bit the
+  first wave as a `../Stockfish` resolved from the worktree;
+  `tools/upstream/upstream_oracle.sh` now resolves its siblings from the MAIN checkout, so a
+  worktree reaches the same oracle, and with none built the two gates SKIP with exit 2. A
   skipped gate proves nothing; run them at integration.
 - **A worktree starts where its branch last was, not at the integrator's HEAD.** Three of ten
   lanes arrived on a stale commit. Every lane must `git log --oneline -1`, reset, and
@@ -825,10 +832,11 @@ loops — so hand-write vectors for a reason."* It verified the dot product lowe
 `pmaddwd` at `-O3` and warns in as many words not to port zfish's per-loop vectorisation
 slices on the assumption the compiler needs help.
 
-**rfish is LLVM, so mcfish is right and zfish is inapplicable** — and this file has the
-receipts on both sides: an explicit `std::simd` fold cost **+177M** (§11), while §15.1, §15.2
-and §17.1 won by changing what the scalar loops were *fed*, not by vectorising them. The
-practical rule: **when the two siblings disagree, copy mcfish.** It shares rfish's backend.
+**rfish is LLVM, so mcfish is right and zfish is inapplicable** — and the receipts are on
+both sides: an explicit `std::simd` fold cost **+177M** ([engine-eval.md](engine-eval.md)),
+while §15.1, §15.2 and §17.1 won by changing what the scalar loops were *fed*, not by
+vectorising them. The practical rule: **when the two siblings disagree, copy mcfish.** It
+shares rfish's backend.
 
 That rule has a positive receipt as well as the two negatives below: mcfish's
 `ThreatIndexBlocks` colocation translated directly, at −7.7M (§17.2). Its recipes travel; its
@@ -845,12 +853,12 @@ look, deliberately re-taken after other work had altered the register and traffi
 earlier verdicts were measured in. Its rule: *"'try it again' is not a method; 'the context
 that falsified it no longer holds' is."*
 
-Applied here, and it is why `TILE`'s comment now carries two sweeps. The 32/64/128/256 sweep
-behind `TILE = 128` was taken at **nehalem**, and the fold has since been rewritten twice.
-Re-swept at avx2: 64/128/256 → **1,947M / 1,751M / 1,768M**. 128 is the peak on both tiers,
-so the knob held — a negative result, and worth the two measurements it cost, because the
-comment previously asserted the value might not travel and now says which tiers it was
-checked on.
+Applied here, and it is why `TILE` was re-swept. The 32/64/128/256 sweep behind
+`TILE = 128` was taken at **nehalem**, and the fold had since been rewritten twice. Re-swept
+at avx2: 64/128/256 → **1,947M / 1,751M / 1,768M**. 128 was the peak on both tiers, so the
+knob held — a negative result, and worth the two measurements it cost. It did not hold past
+`fold_hybrid`: §18.15 re-swept both tiers, 64 won at sse41, and `TILE` is tiered, its comment
+in `eval/nnue/transformer.rs` carrying that sweep.
 
 The same rule already produced a POSITIVE result in §14.2: `MoveBuf` as a boxed array
 measured neutral (+28K), was reverted, and measured −2.4M later once the push loop was
@@ -986,10 +994,11 @@ took `weights[base..base + WIDTH]` and zipped it against the tile: **94.5M instr
 `core::slice::iter` and `core::ptr::non_null` inside `transform`**, and 13.7M of `fold_psqt`'s
 29.1M — on a kernel whose whole body adds eight `i32`s.
 
-Both folds now view their tables as fixed-width ROWS once per call through `as_chunks`, so a
-feature's row is an index rather than a slice, and walk two `[T; WIDTH]` arrays by `0..WIDTH`,
-which needs no check at either end. `L1` is a whole number of tiles and the PSQT head was
-exactly one row, so both tables divided exactly — check that before reaching for this.
+Both folds were rewritten to view their tables as fixed-width ROWS once per call through
+`as_chunks`, so a feature's row is an index rather than a slice, and to walk two `[T; WIDTH]`
+arrays by `0..WIDTH`, which needs no check at either end. `L1` is a whole number of tiles and
+the PSQT head was exactly one row, so both tables divided exactly — check that before reaching
+for this. `fold_into` still has that shape; `fold_psqt` went with the PSQT head in SFNNv17.
 
 | | Ir |
 |---|---|
@@ -1006,9 +1015,10 @@ Two rules generalise out of it:
   from the loop's end rather than the vectoriser's. The same rule is why `Aligned` is coerced
   to a slice above a loop rather than indexed through inside it.
 
-Read the pair against §11's `std::simd` row: an explicit vector rewrite of this exact tile
-costs **+177M**. rustc already autovectorises these loops into the kernel upstream writes by
-hand. **Before hand-vectorising a kernel, check what the kernel is being FED.**
+Read the pair against §11's `std::simd` fold row and [engine-eval.md](engine-eval.md)'s
+ledger, where an explicit vector rewrite of this exact tile cost **+177M**. rustc already
+autovectorises these loops into the kernel upstream writes by hand. **Before hand-vectorising
+a kernel, check what the kernel is being FED.**
 
 ### 17.2 Colocate what one lookup reads behind one base
 
@@ -1025,9 +1035,9 @@ half after the first is why this reads smaller here than there.
 
 The king-piece set took the first half from upstream's own bf4505968: the piece base, the king
 bucket and the mirror fold into one `u16` row per perspective and king square, so an index is
-`s ^ row[pc]`. The fold is exact because the base and the bucket are multiples of 64, and it
-was **−0.3182%** at avx2 and **−0.1405%** at sse41, against a `halfka_delta` that already
-hoisted all three terms out of its loop.
+`s ^ row[pc]`, plus the K32H3 block's base (`k32h3_index`). The fold is exact because the base
+and the bucket are multiples of 64, and it was **−0.3182%** at avx2 and **−0.1405%** at sse41,
+against a `halfka_delta` that already hoisted all three terms out of its loop.
 
 The block is `#[repr(C, align(64))]` and a `const` assertion holds its size to a whole number
 of cache lines, because **a stride that is not a multiple of the line carries the alignment to
@@ -1174,7 +1184,9 @@ what it buys is not the arithmetic but that the delta path builds no feature set
 a refresh had to materialise one and diff it.
 
 The cost side is worth stating because it is what such a decision usually trades: 64 slots per
-perspective at 2 KiB each, ~256 KiB per worker, against ~15.6 MiB a worker already carries.
+perspective at 2 KiB each, ~256 KiB per worker, against ~15.6 MiB a worker already carried.
+Under K32H3 the cache holds one slot per block and king square (`BUCKETS` in
+`eval/nnue/transformer.rs`), three times that.
 **When one consumer wants `a + b` and another wants `a`, storing `a + b` alone is a decision,
 not a default.** Ask which terms a future path could need before summing at rest.
 
@@ -1298,8 +1310,9 @@ cd resources && echo quit | valgrind --tool=callgrind --callgrind-out-file=/dev/
 /usr/bin/time -f "%e s  %M KB peak" sh -c 'echo quit | ./stockfish > /dev/null'
 ```
 
-Two blocks own it, and both turned out to be §18.1's defect: the LEB128 decode and the magic
-search. **A gate that subtracts a cost is a gate that hides it.** State what each instrument
+Two blocks owned it, and both turned out to be §18.1's defect: the LEB128 decode and the magic
+search. The LEB128 decode has since gone with upstream's SFNNv18 plain-`int8` file. **A gate
+that subtracts a cost is a gate that hides it.** State what each instrument
 excludes before trusting a zero from it.
 
 ### 18.12 Outline what runs once per STAGE out of what runs once per MOVE
@@ -1334,11 +1347,12 @@ it is once per stage against once per move.
 
 ### 18.13 Software prefetch is out of reach, and a discarded load is not a substitute
 
-Upstream issues `prefetch(tt.first_entry(posKey))` inside `do_move`, so the child's cluster is
-resident by the time it probes (`search.cpp:642`); `../mcfish` restored the same placement as a
-fidelity fix. **rfish cannot emit that instruction.** Every `std::arch` intrinsic is an
-`unsafe fn`, and so is every crate that wraps one — the same wall as `mmap` in
-[§18.11](#1811-startup-is-an-axis-the-instruction-budget-subtracts).
+Upstream issues `prefetch(tt.get_cluster(pos.prefetch_key(move)))` at the top of the search's
+`do_move`, so the child's cluster is resident by the time it probes (`search.cpp:706` at
+`tools/upstream/UPSTREAM_BASE`); `../mcfish` restored the same placement as a fidelity fix.
+**rfish cannot emit that instruction.** Every `std::arch` intrinsic is an `unsafe fn`, and so
+is every crate that wraps one — the same wall as `mmap` behind `memmap2` in
+[§11](#11-falsified-or-not-attempted-for-a-stated-reason).
 
 The obvious surrogate is safe: read one word of the cluster and throw it away through
 `black_box`. A `Cluster` is 32 bytes at `repr(align(32))`, so it never straddles a line and one
@@ -1462,7 +1476,9 @@ The transformer's fold reaches a weight row through an `as_chunks` view, so the 
 only where sixteen-byte alignment is provable, so at sse41 the row loop emitted `movdqu` then
 `psubw` where one `psubw` with a memory operand does the same work: **sixteen instructions per
 (row, tile) instead of eight**. Storing the table as `Simd<i16, LANE>` puts the alignment in
-the type. **−57.8M at sse41, −2.56%.**
+the type. **−57.8M at sse41, −2.56%.** The king-piece rows are `i8` since upstream's SFNNv18,
+so both halves now load through a sign extension and that storage went with the `i16` rows
+(`FeatureTransformer::weights`).
 
 Three things decide whether this is worth reaching for:
 
