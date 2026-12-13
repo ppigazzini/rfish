@@ -28,9 +28,9 @@ Tablebases DTZ:  122 (1)
 info string Network replica 1: Local memory.
 info depth 1 seldepth 3 multipv 1 score cp 24 nodes 8 tbhits 10 pv c2a3 d5d6
 info depth 2 seldepth 3 multipv 1 score cp 24 nodes 16 tbhits 10 pv c2a3 d5d6
-info depth 3 seldepth 5 multipv 1 score cp 24 nodes 66 tbhits 10 pv c2a3 d5d6
-info depth 4 seldepth 5 multipv 1 score cp 24 nodes 409 tbhits 10 pv c2a3 d5e5
-bestmove c2a3 ponder d5e5
+info depth 3 seldepth 5 multipv 1 score cp 24 nodes 73 tbhits 10 pv c2a3 d5e5
+info depth 4 seldepth 5 multipv 1 score cp 24 nodes 202 tbhits 10 pv c2a3 d5e6
+bestmove c2a3 ponder d5e6
 
  +---+---+---+---+---+---+---+---+
  | n |   |   |   | k |   |   |   | 8
@@ -58,61 +58,56 @@ Tablebases WDL:   -1 (1)
 Tablebases DTZ: -115 (1)
 info string Network replica 1: Local memory.
 info depth 1 seldepth 4 multipv 1 score cp -26 nodes 4 tbhits 7 pv d5d6 c7a6
-info depth 2 seldepth 3 multipv 1 score cp -26 nodes 7 tbhits 7 pv d5d6 c7a6
-info depth 3 seldepth 4 multipv 1 score cp -26 nodes 31 tbhits 7 pv d5d6 c7a6
-info depth 4 seldepth 5 multipv 1 score cp -26 nodes 129 tbhits 7 pv d5d6 e8d8
-bestmove d5d6 ponder e8d8
+info depth 2 seldepth 3 multipv 1 score cp -26 nodes 12 tbhits 7 pv d5d6 c7a6
+info depth 3 seldepth 6 multipv 1 score cp -26 nodes 114 tbhits 7 pv d5d6 c7a6 d6c6
+info depth 4 seldepth 5 multipv 1 score cp -26 nodes 259 tbhits 7 pv d5d6 c7a6 d6d5
+bestmove d5d6 ponder c7a6
 info string Network replica 1: Local memory.
-info depth 1 seldepth 3 multipv 1 score cp -619 nodes 9 tbhits 0 pv c7b6 c2c3
-info depth 2 seldepth 3 multipv 1 score cp -725 nodes 43 tbhits 0 pv c7b6 d4e2
-info depth 3 seldepth 4 multipv 1 score cp -897 nodes 139 tbhits 0 pv c7d6 d4b3 d6d5
-info depth 4 seldepth 5 multipv 1 score cp -954 nodes 170 tbhits 0 pv c7b6 d4b3 b6b5
-info depth 5 seldepth 6 multipv 1 score cp -881 nodes 234 tbhits 1 pv c7b6 d4b3 b6b5 b3d2 b5c5
-info depth 6 seldepth 8 multipv 1 score cp -858 nodes 331 tbhits 1 pv c7b6 d4b3 b6b5 c1b2 b5c4 b3d2 c4d4
-info depth 7 seldepth 8 multipv 1 score cp -858 nodes 396 tbhits 1 pv c7b6 d4b3 b6b5 c1b2 b5c4 b3d2 c4d4
-info depth 8 seldepth 10 multipv 1 score cp -799 nodes 518 tbhits 1 pv c7b6 c1d2 b6c5 d2c3 c5d5
-info depth 9 seldepth 10 multipv 1 score cp -807 nodes 700 tbhits 1 pv c7d6 c1d2 d6d5
-info depth 10 seldepth 12 multipv 1 score cp -883 nodes 936 tbhits 2 pv c7b6 c1d2 b6c5 d2c3 c5d5 d4b3 d5e4 b3d2 e4f4
-info depth 11 seldepth 12 multipv 1 score cp -871 nodes 1292 tbhits 3 pv c7b6 c1b2 b6c5 b2c3 c5d5 d4b3 d5e4 c3b2 e4d5
-info depth 12 seldepth 15 multipv 1 score cp -839 nodes 2148 tbhits 11 pv c7d6 c1d2 d6d5 d2c3 d5c5 d4b3 c5d5 c3d3 d5d6 b3a1 d6d5
-info depth 13 seldepth 16 multipv 1 score cp -905 nodes 4399 tbhits 32 pv c7d6 c1b2 d6c5 b2c3 c5d5 d4b3 d5e4 c3b2 e4d5 b3a1 d5d4 b2b3 d4e5
-info depth 14 seldepth 18 multipv 1 score cp -1037 nodes 10021 tbhits 57 pv c7d6 c1d2 d6c5 d2c3 c5b6 c3b3 b6a7
-info depth 15 seldepth 26 multipv 1 score cp -1021 nodes 18625 tbhits 101 pv c7b6 c1d2 b6a5 d2c3 a5b6 c3b4 b6a6 c2c4 a6b6 d4b3 b6c7 c4c5 c7c6 b3a5 c6d5 a5c4
-info depth 16 seldepth 21 multipv 1 score cp -1020 nodes 25698 tbhits 153 pv c7b6 c1d2 b6a5 d2c3 a5a4 c3d3 a4b4 c2c4 b4c5 d3c3 c5d6 d4b3 d6c6 c3b4 c6b6
-info depth 17 seldepth 24 multipv 1 score cp -1034 nodes 32788 tbhits 201 pv c7b6 c1b2 b6a5 b2b3 a5b6 b3b4 b6b7 c2c4 b7b6 d4b3 b6b7 b3a5 b7b6
-info depth 18 seldepth 24 multipv 1 score cp -1036 nodes 45175 tbhits 301 pv c7b6 c1b2 b6a5 d4c6 a5a4 b2c3 a4a3 c6b4 a3a4 b4d3 a4b5 c3b3 b5c6 c2c4 c6c7 d3b2 c7c6 b3b4 c6d7 b2d3
-info depth 19 seldepth 30 multipv 1 score cp -1046 nodes 70672 tbhits 418 pv c7b6 d4b3 b6b5 c1b2 b5c4 b3d2 c4c5 b2b3 c5b6 b3b4 b6c7 c2c4 c7b6 d2b3 b6c7
-info depth 20 seldepth 30 multipv 1 score cp -1037 nodes 107424 tbhits 535 pv c7d6 c1d2 d6c7 d2c3 c7b6 d4c6 b6b5 c3d4 b5a6 d4c4 a6b6 c6a5 b6a7 c4d4 a7b6 c2c4 b6c7 d4c3 c7d6 c3b4
-info depth 21 seldepth 30 multipv 1 score cp -1037 nodes 123463 tbhits 567 pv c7d6 c1d2 d6c7 d2c3 c7b6 d4c6 b6b5 c3d4 b5a6 d4c4 a6b6 c6a5 b6a7 c4d4 a7b6 c2c4 b6c7 d4c3 c7d6 c3b4
-bestmove c7d6 ponder c1d2
+info depth 1 seldepth 3 multipv 1 score cp -664 nodes 9 tbhits 0 pv c7b6 c2c3
+info depth 2 seldepth 3 multipv 1 score cp -670 nodes 20 tbhits 0 pv c7b6 d4e2
+info depth 3 seldepth 5 multipv 1 score cp -892 nodes 98 tbhits 0 pv c7d6 d4f5 d6e5
+info depth 4 seldepth 6 multipv 1 score cp -797 nodes 185 tbhits 0 pv c7d6 d4e2 d6e5 e2c3
+info depth 5 seldepth 6 multipv 1 score cp -767 nodes 213 tbhits 0 pv c7d6 d4e2 d6e5 e2c3 e5f4
+info depth 6 seldepth 8 multipv 1 score cp -943 nodes 304 tbhits 0 pv c7d6 d4b3 d6d5
+info depth 7 seldepth 8 multipv 1 score cp -807 nodes 480 tbhits 0 pv c7d6 d4b3 d6d5 b3d2
+info depth 8 seldepth 9 multipv 1 score cp -787 nodes 622 tbhits 0 pv c7d6 d4b3 d6d5 b3d2 d5d4
+info depth 9 seldepth 10 multipv 1 score cp -830 nodes 854 tbhits 0 pv c7d6 d4f3 d6c5 f3e1 c5d6 e1d3
+info depth 10 seldepth 12 multipv 1 score cp -776 nodes 1295 tbhits 2 pv c7d6 d4f3 d6c5 f3e1 c5d6 c1b1 d6e5
+info depth 11 seldepth 14 multipv 1 score cp -857 nodes 2296 tbhits 4 pv c7d6 d4f5 d6e5 f5e3 e5f4
+info depth 12 seldepth 14 multipv 1 score cp -803 nodes 3420 tbhits 9 pv c7d6 c1d2 d6e5
+info depth 13 seldepth 16 multipv 1 score cp -899 nodes 9713 tbhits 46 pv c7d6 c2c3 d6e5 d4f3 e5f4 f3d2 f4g5 c1b2 g5h4 d2b1 h4h5
+info depth 14 seldepth 19 multipv 1 score cp -917 nodes 16153 tbhits 76 pv c7d6 d4e2 d6e7 e2c3 e7d6 c3b1 d6d5 c2c3
+info depth 15 seldepth 22 multipv 1 score cp -892 nodes 27533 tbhits 122 pv c7d6 d4b3 d6d5 b3d2 d5e5 d2b1 e5e6 c1d2 e6d5 d2c3 d5e4
+info depth 16 seldepth 20 multipv 1 score cp -900 nodes 33341 tbhits 144 pv c7d6 c1d2 d6e5 d4b5 e5f4 b5a3 f4e5 d2e3 e5d5 e3d3 d5e5 c2c4 e5d6
+info depth 17 seldepth 24 multipv 1 score cp -897 nodes 43188 tbhits 191 pv c7d6 c1d2 d6e5 d4b5 e5f4 b5a3 f4e4 d2c3 e4e5 c3d3 e5d5 c2c4 d5e6 d3e4 e6e7
+info depth 18 seldepth 24 multipv 1 score cp -913 nodes 62576 tbhits 292 pv c7d6 d4f5 d6d5 c1d2 d5c4 c2c3 c4d5 d2d3 d5e5 f5e3 e5f6 d3c4 f6e6 e3c2
+info depth 19 seldepth 23 multipv 1 score cp -913 nodes 74045 tbhits 381 pv c7d6 d4f5 d6d5 c1d2 d5c4 c2c3 c4d5 d2d3 d5e6 d3e4 e6f7 e4d4 f7g6 d4c4 g6f7 f5e3 f7e6 c4d4 e6f6
+info depth 20 seldepth 31 multipv 1 score cp -1003 nodes 122563 tbhits 579 pv c7d6 c2c3 d6d5 d4f5 d5e4 c1d2 e4d5 f5e3 d5d6 d2d3 d6c5 e3f5 c5b5 c3c4 b5a5
+info depth 21 seldepth 31 multipv 1 score cp -1003 nodes 123481 tbhits 581 pv c7d6 c2c3 d6d5 d4f5 d5e4 c1d2 e4d5 f5e3 d5d6 d2d3 d6c5 e3f5 c5b5 c3c4 b5a5
+bestmove c7d6 ponder c2c3
 info string Network replica 1: Local memory.
-info depth 1 seldepth 3 multipv 1 score cp 0 nodes 16 tbhits 7 pv e2d3 c3b1
-info depth 2 seldepth 6 multipv 1 score cp 0 nodes 196 tbhits 7 pv e2f2 c3e4 f2e1
-info depth 3 seldepth 5 multipv 1 score cp 0 nodes 394 tbhits 7 pv d2c3 d5c4 e2d1 c4c3
-info depth 4 seldepth 7 multipv 1 score cp 0 nodes 571 tbhits 7 pv d2c3 d5c4
-info depth 5 seldepth 6 multipv 1 score cp 0 nodes 1149 tbhits 7 pv d2c3 d5c4
-info depth 6 seldepth 10 multipv 1 score cp 0 nodes 2361 tbhits 7 pv d2c3 d5c4 e2d2 c4b5 c3c4 b5c4
-info depth 7 seldepth 11 multipv 1 score cp 0 nodes 3484 tbhits 7 pv d2c3 d5c4 e2d2 c4b5 d2d3 b5c5 c3c4 c5c6 d3d4 c6d6
-info depth 8 seldepth 13 multipv 1 score cp 0 nodes 4168 tbhits 7 pv d2c3 d5d6 c3c4
-info depth 9 seldepth 10 multipv 1 score cp 0 nodes 4497 tbhits 7 pv d2c3 d5d6 c3c4 d6c5 e2d2 c5c4 d2c2 c4d5
-info depth 10 seldepth 13 multipv 1 score cp 0 nodes 5094 tbhits 7 pv d2c3 d5d6 c3c4 d6c5 e2d3 c5c6 d3c2 c6d7
-info depth 11 seldepth 20 multipv 1 score cp 0 nodes 11266 tbhits 7 pv d2c3 d5c4 e2d2 c4b5 d2d3 b5c5 c3c4 c5c6 d3d4 c6d6 c4c5 d6d7 d4c4 d7c8
-info depth 12 seldepth 21 multipv 1 score cp 0 nodes 15214 tbhits 7 pv d2c3 d5c4 e2d2 c4b5 d2d3 b5c5 c3c4 c5c6 d3d4 c6d6 c4c5 d6d7
-info depth 13 seldepth 27 multipv 1 score cp 0 nodes 16572 tbhits 7 pv d2c3 d5c4 e2d2 c4b5 d2d3 b5c5 c3c4 c5c6 d3d4 c6d6 c4c5 d6c6 d4c4 c6d7 c4d5 d7c7 c5c6 c7c8 d5d6
-info depth 14 seldepth 20 multipv 1 score cp 0 nodes 17452 tbhits 7 pv d2c3 d5c4 e2d2 c4b5 d2d3 b5c5 c3c4 c5c6 d3d4 c6d6 c4c5 d6c6 d4c4 c6d7 c4d5 d7c7 c5c6 c7c8 d5d6
-info depth 15 seldepth 42 multipv 1 score cp 0 nodes 46341 tbhits 7 pv d2c3 d5c4 e2d2 c4b5 d2d3 b5c5 c3c4 c5c6 d3d4 c6d6 c4c5 d6c6 d4c4 c6c7 c4d3 c7b7
-info depth 16 seldepth 35 multipv 1 score cp 0 nodes 51984 tbhits 7 pv d2c3 d5c4 e2d2 c4b5 d2d3 b5c5 c3c4 c5c6 d3d4 c6d6 c4c5 d6c6 d4c4 c6c7 c4d3 c7c6 d3e4
-info depth 17 seldepth 35 multipv 1 score cp 0 nodes 53919 tbhits 7 pv d2c3 d5c4 e2d2 c4b5 d2d3 b5c5 c3c4 c5c6 d3d4 c6d6 c4c5 d6c6 d4c4 c6c7 c4d3 c7c6 d3d4 c6c7 d4c3
-info depth 18 seldepth 43 multipv 1 score cp 0 nodes 92894 tbhits 7 pv d2c3 d5c4 e2d2 c4b5 d2d3 b5c5 c3c4 c5d6 d3d4 d6c6 c4c5 c6d7 d4c4 d7c6 c4b4 c6c7 b4b5 c7b7 c5c6 b7c8 b5c5 c8c7 c5d5 c7c8 d5d6 c8d8
-info depth 19 seldepth 42 multipv 1 score cp 0 nodes 157040 tbhits 7 pv d2c3 d5c4 e2d2 c4b5 d2d3 b5c5 c3c4 c5c6 d3d4 c6d6 c4c5 d6c7 d4d5 c7d7 d5c4 d7c6 c4b4 c6b7 b4b5
-info depth 20 seldepth 39 multipv 1 score cp 0 nodes 166593 tbhits 7 pv d2c3 d5c4 e2d2 c4b5 d2d3 b5c5 c3c4 c5c6 d3d4 c6d6 d4c3 d6c5 c3b3 c5d6 b3b4 d6c6 c4c5
-info depth 21 seldepth 58 multipv 1 score cp 0 nodes 181574 tbhits 7 pv d2c3 d5c4 e2d2 c4b5 d2d3 b5c5 c3c4 c5c6 d3d4 c6d6 d4c3 d6d7 c4c5 d7c6 c3b4 c6d7 b4b3 d7c6 b3c4 c6d7 c4d5
-info depth 22 seldepth 30 multipv 1 score cp 0 nodes 188971 tbhits 7 pv d2c3 d5c4 e2d2 c4b5 d2d3 b5c5 c3c4 c5c6 d3d4 c6d6 c4c5 d6d7 d4c3 d7c7 c3d3 c7d7 d3d4 d7c6 d4c4 c6d7 c4b5 d7c7 b5a4
-info depth 23 seldepth 30 multipv 1 score cp 0 nodes 194751 tbhits 7 pv d2c3 d5c4 e2d2 c4b5 d2d3 b5c5 c3c4 c5c6 d3d4 c6d6 c4c5 d6d7 d4c3 d7c7 c3d3 c7d7 d3d4 d7c7 d4d5 c7d7
-info depth 24 seldepth 25 multipv 1 score cp 0 nodes 202413 tbhits 7 pv d2c3 d5c4 e2d2 c4b5 d2d3 b5c5 c3c4 c5c6 d3d4 c6d6 c4c5 d6d7 d4c3 d7c7 c3d3 c7d7
-info depth 25 seldepth 37 multipv 1 score cp 0 nodes 206396 tbhits 7 pv d2c3 d5c4 e2d2 c4b5 d2d3 b5c5 c3c4 c5c6 d3d4 c6d6 c4c5 d6d7 d4c3 d7c7 c3d3 c7d7 d3d4 d7c7
-info depth 26 seldepth 23 multipv 1 score cp 0 nodes 211351 tbhits 7 pv d2c3 d5c4 e2d2 c4b5 d2d3 b5c5 c3c4 c5c6 d3d4 c6d6 c4c5 d6d7 d4c3 d7c7 c3d3 c7d7
-info depth 27 seldepth 37 multipv 1 score cp 0 nodes 220435 tbhits 7 pv d2c3 d5c4 e2d2 c4b5 d2d3 b5c5 c3c4 c5c6 d3d4 c6d6 c4c5 d6d7 d4c3 d7c7 c3d3 c7d7
-info depth 28 seldepth 31 multipv 1 score cp 0 nodes 233008 tbhits 7 pv d2c3 d5c4 e2d2 c4b5 d2d3 b5c5 c3c4 c5c6 d3d4 c6d6 c4c5 d6d7 d4c3 d7c7 c3d3 c7d7
-info depth 29 seldepth 31 multipv 1 score cp 0 nodes 234576 tbhits 7 pv d2c3 d5c4 e2d2 c4b5 d2d3 b5c5 c3c4 c5c6 d3d4 c6d6 c4c5 d6d7 d4c3 d7c7 c3d3 c7d7
+info depth 1 seldepth 3 multipv 1 score cp 0 nodes 20 tbhits 7 pv e2d3 c3b1
+info depth 2 seldepth 5 multipv 1 score cp 0 nodes 119 tbhits 7 pv e2f2 c3e4 f2g2 e4d2
+info depth 3 seldepth 5 multipv 1 score cp 0 nodes 385 tbhits 7 pv e2f2 c3e4 f2e3
+info depth 4 seldepth 5 multipv 1 score cp 0 nodes 582 tbhits 7 pv e2f2 c3a2 f2g3
+info depth 5 seldepth 8 multipv 1 score cp 0 nodes 1169 tbhits 7 pv e2f2 d5e4 f2g2
+info depth 6 seldepth 9 multipv 1 score cp 0 nodes 1528 tbhits 7 pv e2f2 d5e4 f2g2 c3b1 d2d3 e4d5 g2h2
+info depth 7 seldepth 8 multipv 1 score cp 0 nodes 1921 tbhits 7 pv e2f2 c3b1 f2e3 b1a3 e3f3 a3b1
+info depth 8 seldepth 11 multipv 1 score cp 0 nodes 3374 tbhits 7 pv d2c3 d5d6 e2d3 d6d5 c3c4 d5c5 d3e3 c5c4
+info depth 9 seldepth 10 multipv 1 score cp 0 nodes 4384 tbhits 7 pv d2c3 d5d6 c3c4 d6c5
+info depth 10 seldepth 11 multipv 1 score cp 0 nodes 5612 tbhits 7 pv d2c3 d5d6 c3c4 d6c6 e2d3 c6c5 d3c3 c5d6
+info depth 11 seldepth 13 multipv 1 score cp 0 nodes 7647 tbhits 7 pv d2c3 d5d6 c3c4 d6c6 e2d3 c6d6 d3d4 d6c6 c4c5 c6d7
+info depth 12 seldepth 17 multipv 1 score cp 0 nodes 10990 tbhits 7 pv d2c3 d5d6 c3c4 d6c6 e2d3 c6d6 d3d4 d6c6 c4c5 c6b7
+info depth 13 seldepth 15 multipv 1 score cp 0 nodes 15793 tbhits 7 pv d2c3 d5d6 c3c4 d6c6 e2d3 c6c5
+info depth 14 seldepth 21 multipv 1 score cp 0 nodes 22146 tbhits 7 pv d2c3 d5d6 e2d3 d6c5 c3c4 c5c6 d3d4 c6d6
+info depth 15 seldepth 33 multipv 1 score cp 0 nodes 51795 tbhits 7 pv d2c3 d5d6 e2d3 d6c5 c3c4 c5c6 d3d4 c6d6 c4c5 d6c6 d4c4 c6b7 c4d5 b7c7 c5c6 c7c8 d5e4
+info depth 16 seldepth 34 multipv 1 score cp 0 nodes 92714 tbhits 7 pv d2c3 d5d6 e2d3 d6d5 c3c4 d5c5 d3c3 c5c6 c3d4 c6d6 c4c5 d6c6
+info depth 17 seldepth 36 multipv 1 score cp 0 nodes 112778 tbhits 7 pv d2c3 d5c4 e2d2 c4d5 d2d3 d5c5 c3c4 c5c6 d3d4 c6d6 d4c3 d6c5 c3b3 c5c6 b3b4 c6b6 c4c5 b6c7 b4c4 c7b7 c4d3
+info depth 18 seldepth 29 multipv 1 score cp 0 nodes 124705 tbhits 7 pv d2c3 d5c4 e2d2 c4d5 d2d3 d5c5 c3c4 c5c6 d3d4 c6d6 d4c3 d6c5 c3b3 c5d6 b3b4 d6c6 c4c5 c6b7 b4c4 b7c7 c4d5 c7d7 d5e4
+info depth 19 seldepth 33 multipv 1 score cp 0 nodes 130120 tbhits 7 pv d2c3 d5c4 e2d2 c4d5 d2d3 d5c5 c3c4 c5c6 d3d4 c6d6 c4c5 d6c6 d4c4 c6b7 c4c3 b7c7 c3b3 c7c8 b3b4
+info depth 20 seldepth 33 multipv 1 score cp 0 nodes 136995 tbhits 7 pv d2c3 d5c4 e2d2 c4d5 d2d3 d5c5 c3c4 c5c6 d3d4 c6d6 c4c5 d6c6 d4c4 c6b7 c4c3 b7c7 c3b3 c7c8 b3a4 c8b8 a4b4 b8c7
+info depth 21 seldepth 32 multipv 1 score cp 0 nodes 139775 tbhits 7 pv d2c3 d5c4 e2d2 c4d5 d2d3 d5c5 c3c4 c5c6 d3d4 c6d6 c4c5 d6c6 d4c4 c6b7 c4c3 b7c7 c3b3 c7c8 b3a4 c8b8 a4b4 b8b7
+info depth 22 seldepth 40 multipv 1 score cp 0 nodes 162441 tbhits 7 pv d2c3 d5c4 e2d2 c4d5 d2d3 d5c5 c3c4 c5c6 d3d4 c6d6 c4c5 d6c6 d4c4 c6b7 c4d5 b7c7 d5e5 c7c6 e5d4 c6c7 d4d5 c7d7 d5e4
+info depth 23 seldepth 43 multipv 1 score cp 0 nodes 192492 tbhits 7 pv d2c3 d5c4 e2d2 c4d5 d2d3 d5c5 c3c4 c5c6 d3d4 c6d6 c4c5 d6c6 d4c4 c6b7 c4d5 b7c7 d5e5 c7d7 e5e4 d7c6 e4d4 c6d7 d4c4 d7c8 c5c6 c8c7
+info depth 24 seldepth 35 multipv 1 score cp 0 nodes 234705 tbhits 7 pv d2c3 d5c4
 bestmove d2c3 ponder d5c4
