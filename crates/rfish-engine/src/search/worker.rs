@@ -2430,10 +2430,12 @@ impl SearchWorker {
 
                 // A transposition move about to drop into quiescence is given one ply, so
                 // a decisive score the table already knows is not thrown away at the
-                // horizon.
-                if mv == tt_move
-                    && ((is_valid(tt_value) && is_decisive(tt_value) && tt_depth > 0)
-                        || tt_depth > 1)
+                // horizon. So is every root move from the second iteration on, so a
+                // completed iteration never reports a PV one move long.
+                if (N::ROOT && self.root_depth >= 2)
+                    || (mv == tt_move
+                        && ((is_valid(tt_value) && is_decisive(tt_value) && tt_depth > 0)
+                            || tt_depth > 1))
                 {
                     new_depth = new_depth.max(1);
                 }

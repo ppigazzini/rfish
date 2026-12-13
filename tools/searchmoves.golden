@@ -1,21 +1,19 @@
 rfish 0.1.0 by the Stockfish developers (see AUTHORS)
 info string Network replica 1: Local memory.
 info depth 1 seldepth 2 multipv 1 score cp 0 nodes 2 tbhits 0 pv d2d4
-info depth 2 seldepth 3 multipv 1 score cp 47 nodes 12 tbhits 0 pv d2d4
-info depth 3 seldepth 2 multipv 1 score cp 47 nodes 15 tbhits 0 pv d2d4
-info depth 4 seldepth 5 multipv 1 score cp 64 nodes 131 tbhits 0 pv e2e4
-info depth 4 seldepth 5 multipv 1 score cp 64 nodes 131 tbhits 0 pv e2e4 c7c5
+info depth 2 seldepth 3 multipv 1 score cp 55 nodes 29 tbhits 0 pv d2d4 c7c6
+info depth 3 seldepth 3 multipv 1 score cp 55 nodes 45 tbhits 0 pv d2d4 c7c6
+info depth 4 seldepth 6 multipv 1 score cp 29 nodes 227 tbhits 0 pv e2e4 c7c5
 bestmove e2e4 ponder c7c5
 info string Network replica 1: Local memory.
-info depth 1 seldepth 2 multipv 1 score cp 64 nodes 2 tbhits 0 pv e2e4
-info depth 2 seldepth 3 multipv 1 score cp 49 nodes 47 tbhits 0 pv e2e4 e7e6
-info depth 3 seldepth 7 multipv 1 score cp 7 nodes 260 tbhits 0 pv d2d4 g8f6 c2c3
-info depth 4 seldepth 5 multipv 1 score cp 43 nodes 323 tbhits 0 pv e2e4
-info depth 4 seldepth 5 multipv 1 score cp 43 nodes 323 tbhits 0 pv e2e4 g8f6
-bestmove e2e4 ponder g8f6
+info depth 1 seldepth 4 multipv 1 score cp 29 nodes 6 tbhits 0 pv e2e4
+info depth 2 seldepth 3 multipv 1 score cp 28 nodes 25 tbhits 0 pv e2e4 c7c5
+info depth 3 seldepth 4 multipv 1 score cp 29 nodes 52 tbhits 0 pv e2e4 c7c5 b1c3
+info depth 4 seldepth 6 multipv 1 score cp 18 nodes 438 tbhits 0 pv d2d4 c7c6 b1c3
+bestmove d2d4 ponder c7c6
 info string Network replica 1: Local memory.
-info depth 1 seldepth 2 multipv 1 score cp 43 nodes 2 tbhits 0 pv e2e4
-info depth 2 seldepth 3 multipv 1 score cp 44 nodes 9 tbhits 0 pv e2e4 g8f6
-info depth 3 seldepth 4 multipv 1 score cp 47 nodes 81 tbhits 0 pv e2e4 g8f6
-info depth 4 seldepth 4 multipv 1 score cp 43 nodes 207 tbhits 0 pv e2e4 d7d5
-bestmove e2e4 ponder d7d5
+info depth 1 seldepth 2 multipv 1 score cp 18 nodes 2 tbhits 0 pv d2d4
+info depth 2 seldepth 3 multipv 1 score cp 18 nodes 24 tbhits 0 pv d2d4 c7c6
+info depth 3 seldepth 5 multipv 1 score cp 19 nodes 67 tbhits 0 pv e2e4 c7c5 g1f3 b8c6
+info depth 4 seldepth 5 multipv 1 score cp 25 nodes 127 tbhits 0 pv e2e4 c7c5
+bestmove e2e4 ponder c7c5
