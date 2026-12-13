@@ -292,7 +292,7 @@ codomains:
 | --- | --- |
 | `(133 * depth - 85).min(1379)` | a `Bonus` |
 | `alpha - 483 - 318 * depth * depth` | a `Value` margin |
-| `beta - 13 * depth - 46 * i32::from(improving) + 390` | a `Value` margin |
+| `beta - 14 * depth - 46 * i32::from(improving) + 368` | a `Value` margin |
 | `(3 + depth * depth) / (2 - i32::from(improving))` | a move COUNT |
 | `history < -4346 * depth` | a history magnitude |
 | `r += r * 268 / (256 * depth + 286)` | a reduction denominator |

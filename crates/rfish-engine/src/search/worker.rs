@@ -1921,7 +1921,7 @@ impl SearchWorker {
             if cut_node.is_cut()
                 && self.stack[si.index()].static_eval
                     + 50 * self.stack[si.index()].prior_nmp_fail_high
-                    >= beta - 13 * depth - 46 * i32::from(improving) + 390
+                    >= beta - 14 * depth - 46 * i32::from(improving) + 368
                 && excluded_move.is_none()
                 && self.pos.non_pawn_material(us) > 0
                 && ply >= self.nmp_min_ply
@@ -1976,6 +1976,10 @@ impl SearchWorker {
                         self.stack[si.index()].prior_nmp_fail_high += 1;
                         return null_value;
                     }
+                } else if null_value < beta && null_value >= beta - 57 && depth >= 2 {
+                    // The null move only just failed low, so a real move is likely to hold
+                    // beta: search the rest of the node one ply shallower.
+                    depth -= 1;
                 }
             }
 
