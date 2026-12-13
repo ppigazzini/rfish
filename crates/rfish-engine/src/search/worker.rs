@@ -2285,7 +2285,7 @@ impl SearchWorker {
             if self.stack[si.index()].tt_pv {
                 r -= 3023
                     + i32::from(N::PV) * 1004
-                    + i32::from(tt_value > alpha) * 885
+                    + i32::from(is_valid(tt_value) && tt_value > alpha) * 885
                     + i32::from(tt_depth >= depth) * (816 + i32::from(cut_node.is_cut()) * 940);
             }
 
