@@ -979,6 +979,7 @@ impl SearchWorker {
             let score = if self.pos.in_check() { -VALUE_MATE } else { VALUE_DRAW };
             if self.id == 0 {
                 sink.no_moves(0, &Score::new(score, &self.pos));
+                self.wait_for_stop_or_ponderhit();
             }
             return SearchResult {
                 best_move: Move::NONE,
@@ -1023,6 +1024,19 @@ impl SearchWorker {
             score: best.score,
             depth: self.completed_depth,
             nodes: self.nodes,
+        }
+    }
+
+    /// Hold `bestmove` back until the GUI sends `stop` or `ponderhit`, under `go infinite` or
+    /// `go ponder`.
+    ///
+    /// The protocol forbids an early `bestmove` there, and a root with no legal move never
+    /// starts a search for a stop to end. Upstream waits on the main thread only, by
+    /// spinning on the same two flags (8ba621c88). A `ponderhit` clears the ponder flag and
+    /// releases the wait, and the pool raises the stop for the helpers once this returns.
+    fn wait_for_stop_or_ponderhit(&self) {
+        while !self.shared.stopped() && (self.shared.pondering() || self.limits.infinite) {
+            std::hint::spin_loop();
         }
     }
 
