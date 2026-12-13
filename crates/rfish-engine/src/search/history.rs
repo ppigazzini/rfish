@@ -544,7 +544,7 @@ pub fn cont_plane_index(in_check: InCheck, capture: WasCapture, pc: Piece, to: S
 
 impl Default for ContinuationHistory {
     fn default() -> ContinuationHistory {
-        ContinuationHistory { table: boxed(Line([[-586; SQUARE_NB]; PIECE_NB])) }
+        ContinuationHistory { table: boxed(Line([[-553; SQUARE_NB]; PIECE_NB])) }
     }
 }
 
@@ -877,12 +877,12 @@ impl Histories {
     /// the first node of the first search.
     pub fn clear(&mut self) {
         self.main.fill(-5);
-        self.captures.fill(-742);
+        self.captures.fill(-731);
         self.correction.fill(-5);
-        self.pawn.fill(-1338);
-        self.tt_move = 0;
+        self.pawn.fill(-1292);
+        self.tt_move = -40;
         self.continuation_correction.fill(5);
-        self.continuation.fill(-586);
+        self.continuation.fill(-553);
     }
 
     /// Move the transposition-move-quality counter toward `bonus`.
@@ -957,7 +957,7 @@ mod tests {
                 Square::make(File::new(0), Rank::new(0)),
                 PieceType::Queen
             ),
-            -742
+            -731
         );
         assert_eq!(
             h.pawn.get(
@@ -965,7 +965,7 @@ mod tests {
                 Piece::W_PAWN,
                 Square::make(File::new(0), Rank::new(0))
             ),
-            -1338
+            -1292
         );
         assert_eq!(h.correction.pawn(PawnKey::new(0), Color::White, false), -5);
         assert_eq!(h.correction.pawn(PawnKey::new(0), Color::White, true), -5);
@@ -975,7 +975,7 @@ mod tests {
                 Piece::W_PAWN,
                 Square::make(File::new(0), Rank::new(0))
             ),
-            -586
+            -553
         );
         assert_eq!(
             h.continuation_correction.get(

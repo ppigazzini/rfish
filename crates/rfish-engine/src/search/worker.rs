@@ -74,12 +74,12 @@ const NODES_LIMIT_OUTPUT: u64 = 10_000_000;
 
 /// The divisor the late-move reduction applies to a move's history score, at `depth`.
 ///
-/// A parabola in the depth, minimised at 8 and saturating at 16, which replaces the fitted
+/// A parabola in the depth, minimised at 8 and 9 and saturating at 16, which replaces the fitted
 /// sixteen-entry table it was distilled from. Lower divisors generally scale well, so the
 /// curve is what makes the same history score mean different things at different depths.
 fn lmr_divisor(depth: i32) -> i32 {
     let d = depth.min(16);
-    3000 + 7 * (d - 8) * (d - 8)
+    2989 + 6 * (d - 9) * (d - 8)
 }
 
 /// Interpolate `y0..y1` linearly over `x0..x1`, without clamping to the ends.
@@ -105,7 +105,8 @@ fn value_draw(nodes: u64) -> Value {
 ///
 /// A fail high above the static evaluation is evidence the evaluation was low, recorded as a
 /// flat fraction of the excess. Upstream weighted it by the singular depth until `49ea5ded3`
-/// replaced `singular_depth * 177` with the constant 664, which passed as a simplification.
+/// replaced `singular_depth * 177` with a constant, which passed as a simplification; the
+/// clamped fraction is scaled once more, after the clamp, as upstream's call site does.
 ///
 /// A free function rather than a closure over the stack, so the arithmetic can be pinned by
 /// a test at the boundaries it turns on: a node count moves when any term here changes but
@@ -113,9 +114,9 @@ fn value_draw(nodes: u64) -> Value {
 /// retune at all.
 #[inline]
 fn multicut_correction_bonus(value: Value, static_eval: Value) -> Bonus {
-    Bonus::new(
-        ((value - static_eval) * 664 / 1024).clamp(-CORRECTION_LIMIT / 4, CORRECTION_LIMIT / 4),
-    )
+    let bonus =
+        ((value - static_eval) * 704 / 1024).clamp(-CORRECTION_LIMIT / 4, CORRECTION_LIMIT / 4);
+    Bonus::new(1098 * bonus / 1024)
 }
 
 /// The root score past which the search hunts a mate, at iteration depth `root_depth`
@@ -614,25 +615,27 @@ impl SearchWorker {
         let cntcv = if m.is_ok() {
             let to = m.to();
             let pc = self.pos.piece_on(to);
-            7885 * (h.continuation_correction.get(
+            8335 * h.continuation_correction.get(
                 self.stack[si.back(2).index()].continuation_correction,
                 pc,
                 to,
-            ) + h.continuation_correction.get(
-                self.stack[si.back(4).index()].continuation_correction,
-                pc,
-                to,
-            )) + 6307
+            ) + 8337
                 * h.continuation_correction.get(
-                    self.stack[si.back(6).index()].continuation_correction,
+                    self.stack[si.back(4).index()].continuation_correction,
                     pc,
                     to,
                 )
+                + 6237
+                    * h.continuation_correction.get(
+                        self.stack[si.back(6).index()].continuation_correction,
+                        pc,
+                        to,
+                    )
         } else {
-            80695
+            76511
         };
 
-        13806 * pcv + 9512 * micv + 11615 * (wnpcv + bnpcv) + cntcv
+        14120 * pcv + 9650 * micv + 12401 * (wnpcv + bnpcv) + cntcv
     }
 
     /// Apply the correction to a raw static evaluation.
@@ -648,7 +651,7 @@ impl SearchWorker {
     fn update_correction_history(&mut self, si: StackIx, bonus: Bonus) {
         // Material changes far less often than structure, so an error attributed to it is
         // weaker evidence and is recorded at a lower weight.
-        const NON_PAWN_WEIGHT: i32 = 186;
+        const NON_PAWN_WEIGHT: i32 = 179;
 
         let us = self.pos.side_to_move();
         let queens = self.pos.pieces(PieceType::Queen).any();
@@ -662,7 +665,7 @@ impl SearchWorker {
         super::history::update_correction_entry(h.correction.pawn_mut(pawn_key, us, queens), bonus);
         super::history::update_correction_entry(
             h.correction.minor_mut(minor_key, us),
-            bonus * 150 / 128,
+            bonus * 144 / 128,
         );
         super::history::update_correction_entry(
             h.correction.non_pawn_mut(np[0], us),
@@ -682,9 +685,9 @@ impl SearchWorker {
                 self.stack[si.back(4).index()].continuation_correction,
                 self.stack[si.back(6).index()].continuation_correction,
             );
-            self.histories.continuation_correction.update(p2, pc, to, bonus * 130 / 128);
+            self.histories.continuation_correction.update(p2, pc, to, bonus * 124 / 128);
             self.histories.continuation_correction.update(p4, pc, to, bonus * 70 / 128);
-            self.histories.continuation_correction.update(p6, pc, to, bonus * 35 / 128);
+            self.histories.continuation_correction.update(p6, pc, to, bonus * 32 / 128);
         }
     }
 
@@ -703,7 +706,10 @@ impl SearchWorker {
     /// Upstream 47be34c5 halves every weight and the divisor with them, which is exactly the
     /// same quotient with half the numerator: the largest scale is now 520 * 126 = 65,520, so
     /// the bound moves to ~32,776 and the 30,000 above clears it. Upstream's own sweep puts the
-    /// worst case it could find at 1,060,970,040, a margin of 1,086,513,607.
+    /// worst case it could find at 1,060,970,040, a margin of 1,086,513,607. Upstream 7a41728ab
+    /// retuned both factors: the largest scale is now 511 * 123 = 62,853, and the fail-low
+    /// caller's largest bonus 30,740 (`scaled_bonus * 286 / 16384`), whose product with it is
+    /// 1,932,101,220, still inside `i32`.
     ///
     /// The multiplication is still `wrapping_mul` because the gate profile's overflow checks
     /// would otherwise turn an input upstream WRAPS on into a panic here, and a panic is not a
@@ -724,10 +730,10 @@ impl SearchWorker {
     /// positively: a move several previous contexts agree about is stronger evidence than
     /// one only the immediate parent likes.
     fn update_continuation_histories(&mut self, si: StackIx, pc: Piece, to: Square, bonus: Bonus) {
-        const CMHC_MULTIPLIERS: [i32; 6] = [94, 103, 110, 106, 119, 126];
+        const CMHC_MULTIPLIERS: [i32; 6] = [95, 98, 113, 108, 123, 119];
         /// The per-ply weight, in the order the plies are visited: one, two, three, four and
         /// SIX. The move picker does not read ply five, so it is not updated either.
-        const CMHC_WEIGHTS: [i32; 5] = [520, 390, 145, 251, 209];
+        const CMHC_WEIGHTS: [i32; 5] = [511, 345, 151, 257, 203];
         /// `weight * multiplier`, which is a table rather than an `imul`.
         ///
         /// Both factors are decided before the bonus is: the weight is a constant of the
@@ -737,7 +743,7 @@ impl SearchWorker {
         /// stated, because the outer product is a WRAPPING one — see
         /// [`SearchWorker::continuation_delta`]. Wrapping multiplication is associative, so
         /// the wrap and the sign flip it produces are the same either way, and the inner
-        /// product cannot wrap: the largest is 520 * 126 = 65,520.
+        /// product cannot wrap: the largest is 511 * 123 = 62,853.
         ///
         /// ../Stockfish `refish` 56c6bfdd, whose other half — a shared counter loaded twice
         /// because a relaxed atomic may not be folded — has no analogue: these histories are
@@ -804,13 +810,13 @@ impl SearchWorker {
 
         self.histories.main.update(us, mv.raw(), bonus);
         if ply.index() < LOW_PLY_HISTORY_SIZE {
-            self.histories.low_ply.update(ply, mv.raw(), bonus * 712 / 1024);
+            self.histories.low_ply.update(ply, mv.raw(), bonus * 734 / 1024);
         }
-        self.update_continuation_histories(si, pc, to, bonus * 750 / 1024);
+        self.update_continuation_histories(si, pc, to, bonus * 795 / 1024);
         // A malus is applied to the pawn table at less than half the weight of a bonus:
         // the pawn structure is weak evidence that a move was BAD, and punishing it at
         // full weight blanks the table.
-        let pawn_bonus = bonus * if bonus > -4 { 1104 } else { 459 } / 1024;
+        let pawn_bonus = bonus * if bonus > -5 { 1056 } else { 423 } / 1024;
         self.histories.pawn.update(pawn_row, pc, to, pawn_bonus);
     }
 
@@ -828,9 +834,9 @@ impl SearchWorker {
     ) {
         let moved_piece = self.pos.moved_piece(best_move);
 
-        let mut bonus = Bonus::new((133 * depth - 81).min(1487))
-            + 364 * i32::from(best_move == tt_move)
-            + self.stack[si.back(1).index()].stat_score / 28;
+        let mut bonus = Bonus::new((133 * depth - 85).min(1379))
+            + 378 * i32::from(best_move == tt_move)
+            + 38 * self.stack[si.back(1).index()].stat_score / 1024;
         let malus = Bonus::new((968 * depth - 235).min(2244));
 
         // A node that searched many moves before finding its best one has stronger evidence
@@ -852,10 +858,10 @@ impl SearchWorker {
                 moved_piece,
                 best_move.to(),
                 captured,
-                bonus * 1427 / 1024,
+                bonus * 1423 / 1024,
             );
         } else {
-            self.update_quiet_histories(si, best_move, bonus * 899 / 1024);
+            self.update_quiet_histories(si, best_move, bonus * 903 / 1024);
 
             // The malus DECAYS across the list: the moves searched first were the
             // best-ordered, so failing is weaker evidence against them than against the
@@ -866,9 +872,9 @@ impl SearchWorker {
             // `malus` is `min(968 * depth - 235, 2244)` at `depth >= 1`, so at least 733:
             // every step below is a shift because the value cannot be negative, never
             // because the rounding was not worth keeping. See `Bonus`'s `Shr`.
-            let mut actual_malus = (malus * 1159) >> 10;
+            let mut actual_malus = (malus * 1168) >> 10;
             for &mv in quiets_searched {
-                actual_malus = (actual_malus * 921) >> 10;
+                actual_malus = (actual_malus * 922) >> 10;
                 self.update_quiet_histories(si, mv, -actual_malus);
             }
         }
@@ -881,13 +887,13 @@ impl SearchWorker {
             && self.pos.captured_piece().is_none()
         {
             let pc = self.pos.piece_on(prev_sq);
-            self.update_continuation_histories(si.back(1), pc, prev_sq, -((malus * 713) >> 10));
+            self.update_continuation_histories(si.back(1), pc, prev_sq, -((malus * 704) >> 10));
         }
 
         for &mv in captures_searched {
             let pc = self.pos.moved_piece(mv);
             let captured = self.pos.piece_on(mv.to()).piece_type();
-            self.histories.captures.update(pc, mv.to(), captured, -((malus * 1489) >> 10));
+            self.histories.captures.update(pc, mv.to(), captured, -((malus * 1380) >> 10));
         }
     }
 
@@ -903,8 +909,8 @@ impl SearchWorker {
         // `/ 512` would carry the round-toward-zero correction. Dividing at `u32` is the
         // same quotient for a non-negative dividend and is the shift alone.
         debug_assert!(scale >= 0, "the reduction table is a scaled logarithm, never negative");
-        let improving_term = (i32::from(!improving) * scale * 197) as u32 / 512;
-        scale + improving_term as i32 + 948
+        let improving_term = (i32::from(!improving) * scale * 193) as u32 / 512;
+        scale + improving_term as i32 + 961
     }
 
     /// True when `mv` walks a piece back and forth without progress.
@@ -1127,11 +1133,11 @@ impl SearchWorker {
         // The low-ply table is refilled every search rather than cleared: a positive
         // starting value makes an untried move near the root sort above one that has
         // already failed there.
-        self.histories.low_ply.fill(102);
+        self.histories.low_ply.fill(105);
         // The butterfly table is DECAYED rather than cleared. The previous move's ordering
         // is still evidence about this one, just weaker than the evidence this search will
         // gather itself.
-        self.histories.main.decay(729, 1024);
+        self.histories.main.decay(720, 1024);
 
         let max_depth = self.limits.depth.unwrap_or(MAX_PLY as i32 - 1);
         while self.root_depth + 1 < MAX_PLY as i32
@@ -1190,7 +1196,7 @@ impl SearchWorker {
                 // that score has been swinging.
                 let mut delta = 5
                     + (self.id % 8) as i32
-                    + self.root_moves[pv_idx].mean_squared_score.abs().get() / 10193;
+                    + self.root_moves[pv_idx].mean_squared_score.abs().get() / 11172;
                 let avg = self.root_moves[pv_idx].average_score;
                 let mut alpha = (avg - delta).max(-VALUE_INFINITE);
                 let mut beta = (avg + delta).min(VALUE_INFINITE);
@@ -1262,7 +1268,7 @@ impl SearchWorker {
                         break;
                     }
 
-                    delta += 47 * delta / 128;
+                    delta += 49 * delta / 128;
                 }
 
                 // An iteration that failed high has searched a tree the next one should not
@@ -1756,7 +1762,7 @@ impl SearchWorker {
             {
                 if tt_move.is_some() && tt_value >= beta {
                     if !tt_capture {
-                        self.update_quiet_histories(si, tt_move, Bonus::new(131 * depth));
+                        self.update_quiet_histories(si, tt_move, Bonus::new(142 * depth));
                     }
                     if let Some(prev_sq) = prev_sq.square()
                         && self.stack[si.back(1).index()].move_count < 5
@@ -1767,7 +1773,7 @@ impl SearchWorker {
                             si.back(1),
                             pc,
                             prev_sq,
-                            Bonus::new(-2210),
+                            Bonus::new(-2240),
                         );
                     }
                 }
@@ -1844,10 +1850,10 @@ impl SearchWorker {
             {
                 let eval_diff = (-(self.stack[si.back(1).index()].static_eval.get()
                     + self.stack[si.index()].static_eval.get()))
-                .clamp(-189, 194)
+                .clamp(-191, 177)
                     + 60;
                 let prev_move = self.stack[si.back(1).index()].current_move;
-                self.histories.main.update(!us, prev_move.raw(), Bonus::new(eval_diff * 11));
+                self.histories.main.update(!us, prev_move.raw(), Bonus::new(eval_diff * 10));
                 if let Some(prev_sq) = prev_sq.square()
                     && !tt_hit
                     && self.pos.piece_on(prev_sq).piece_type() != PieceType::Pawn
@@ -1855,7 +1861,7 @@ impl SearchWorker {
                 {
                     let pawn_row = super::history::PawnHistory::row(self.pos.st().pawn_key);
                     let pc = self.pos.piece_on(prev_sq);
-                    self.histories.pawn.update(pawn_row, pc, prev_sq, Bonus::new(eval_diff * 13));
+                    self.histories.pawn.update(pawn_row, pc, prev_sq, Bonus::new(eval_diff * 14));
                 }
             }
 
@@ -1869,7 +1875,7 @@ impl SearchWorker {
             // Never under a mate hunt. The margin is a claim about MATERIAL -- a position
             // this far behind will not climb back to alpha -- and a forced mate owes nothing
             // to material, so skipping the full search is how the line is lost.
-            if all_node && eval < alpha - 342 * depth && !self.seek_mate {
+            if all_node && eval < alpha - 339 * depth && !self.seek_mate {
                 return self.qsearch::<NonPv>(alpha, beta, ply, tt);
             }
 
@@ -1886,19 +1892,19 @@ impl SearchWorker {
                 && !is_loss(beta)
                 && !is_win(eval)
             {
-                let mut futility_mult = (45 + depth * 4).min(85);
+                let mut futility_mult = (45 + depth * 4).min(87);
                 futility_mult -= 20 * i32::from(!self.stack[si.index()].tt_hit);
 
                 let futility_margin = futility_mult * depth
-                    - (2789 * i32::from(improving) + 335 * i32::from(opponent_worsening))
+                    - (2790 * i32::from(improving) + 316 * i32::from(opponent_worsening))
                         * futility_mult
                         / 1024
-                    + correction_value.abs() / 198_435;
+                    + correction_value.abs() / 187_260;
 
                 if eval - futility_margin >= beta {
                     // Return a blend rather than the raw evaluation: the node was never
                     // searched, so a value that far above beta would be over-claiming.
-                    return Value::new((661 * beta.get() + 363 * eval.get()) / 1024);
+                    return Value::new((702 * beta.get() + 322 * eval.get()) / 1024);
                 }
             }
 
@@ -1906,11 +1912,11 @@ impl SearchWorker {
             if cut_node.is_cut()
                 && self.stack[si.index()].static_eval
                     + 50 * self.stack[si.index()].prior_nmp_fail_high
-                    >= beta - 13 * depth - 47 * i32::from(improving) + 365
+                    >= beta - 13 * depth - 46 * i32::from(improving) + 390
                 && excluded_move.is_none()
                 && self.pos.non_pawn_material(us) > 0
                 && ply >= self.nmp_min_ply
-                && beta >= -2000
+                && beta >= -2028
             {
                 // Give the opponent a free move; if the position still beats beta, the
                 // real move would too. Skipped in a pawn endgame, where zugzwang makes
@@ -1918,16 +1924,14 @@ impl SearchWorker {
                 // The margin term is capped at half the ply (upstream 3e8fde754), so a
                 // large static margin near the root cannot cut the verification short.
                 //
-                // `>> 8` rather than `/ 256`, and the two agree here with no precondition
-                // on the sign: for a non-negative margin they are the same value, and for a
-                // negative one both are at most zero, so the clamp's floor returns zero
-                // either way. Moving the floor off it is what would break the identity. rustc
-                // pays the round-toward-zero correction for the division -- `lea
-                // 0xff(%rax),%edx`, `test`, `cmovns` ahead of the `sar $0x8` -- and the shift
-                // is the sar alone.
+                // Upstream's `clamp((staticEval - beta) / 261, 0, ply / 2)`, with the floor
+                // taken BEFORE the division. The two agree with no precondition on the sign:
+                // a negative margin's quotient is at most zero, so the clamp's floor returns
+                // zero either way. A dividend known non-negative lets the division skip the
+                // round-toward-zero correction.
                 let mut r = 7
                     + depth / 3
-                    + ((self.stack[si.index()].static_eval - beta) >> 8).clamp(0, ply.get() / 2);
+                    + ((self.stack[si.index()].static_eval - beta).max(0) / 261).min(ply.get() / 2);
                 // Odd-numbered threads reduce one ply less, so half of a Lazy-SMP pool
                 // verifies a null-move cutoff more carefully.
                 r -= (self.id & 1) as i32;
@@ -1977,7 +1981,7 @@ impl SearchWorker {
             // Step 12. ProbCut. A capture good enough to beat a raised beta on a shallow
             // search is good enough to prune the whole node: whatever the opponent was
             // hoping for, this refutes it.
-            prob_cut_beta = beta + 241 - 64 * i32::from(improving);
+            prob_cut_beta = beta + 242 - 66 * i32::from(improving);
             if depth >= 3 && !is_decisive(beta) && !(is_valid(tt_value) && tt_value < prob_cut_beta)
             {
                 let slot = SLOTS_PER_PLY * ply.index()
@@ -2040,7 +2044,7 @@ impl SearchWorker {
 
         // Step 13. A small ProbCut idea. A stored lower bound far above beta, at nearly
         // this depth, is enough on its own.
-        prob_cut_beta = beta + 428;
+        prob_cut_beta = beta + 404;
         if (tt_bound == Bound::Lower || tt_bound == Bound::Exact)
             && tt_depth >= depth - 4
             && tt_value >= prob_cut_beta
@@ -2115,13 +2119,13 @@ impl SearchWorker {
 
             // A PV node is reduced half a ply less, however wide its window.
             if N::PV {
-                r -= 512;
+                r -= 532;
             }
 
             // A node the table considers important is reduced MORE, not less: it will be
             // revisited, so a cheap first look costs little.
             if self.stack[si.index()].tt_pv {
-                r += 929;
+                r += 958;
             }
 
             // Step 15. Pruning at shallow depths.
@@ -2143,9 +2147,9 @@ impl SearchWorker {
                     if !gives_check && lmr_depth < 8 {
                         let futility_value = self.stack[si.index()].static_eval
                             + 234
-                            + 247 * lmr_depth
+                            + 238 * lmr_depth
                             + piece_value(captured_piece).get()
-                            + 134 * capt_hist / 1024;
+                            + 117 * capt_hist / 1024;
                         if futility_value <= alpha {
                             continue;
                         }
@@ -2153,7 +2157,7 @@ impl SearchWorker {
 
                     // Never prune a sacrifice of the last piece: without it the side to
                     // move may be stalemated, and a stalemate is not a loss.
-                    let margin = 177 * depth + capt_hist * 34 / 1024;
+                    let margin = 173 * depth + capt_hist * 33 / 1024;
                     if (alpha >= VALUE_DRAW
                         || self.pos.non_pawn_material(us) != piece_value(moved_piece))
                         && !self.pos.see_ge(mv, Value::new(-margin))
@@ -2162,17 +2166,21 @@ impl SearchWorker {
                     }
                 } else if !self.stack[si.index()].follow_pv || !N::PV {
                     let pawn_row = super::history::PawnHistory::row(self.pos.st().pawn_key);
-                    let mut history = self.histories.continuation.get(
-                        self.stack[si.back(1).index()].continuation,
-                        moved_piece,
-                        mv.to(),
-                    ) + self.histories.continuation.get(
-                        self.stack[si.back(2).index()].continuation,
-                        moved_piece,
-                        mv.to(),
-                    ) + self.histories.pawn.get(pawn_row, moved_piece, mv.to());
+                    let mut history =
+                        (961 * self.histories.continuation.get(
+                            self.stack[si.back(1).index()].continuation,
+                            moved_piece,
+                            mv.to(),
+                        ) + 923
+                            * self.histories.continuation.get(
+                                self.stack[si.back(2).index()].continuation,
+                                moved_piece,
+                                mv.to(),
+                            )
+                            + 1012 * self.histories.pawn.get(pawn_row, moved_piece, mv.to()))
+                            / 1024;
 
-                    if history < -4136 * depth {
+                    if history < -4346 * depth {
                         continue;
                     }
 
@@ -2180,9 +2188,9 @@ impl SearchWorker {
                     lmr_depth += history / lmr_divisor(depth);
 
                     let futility_value = self.stack[si.index()].static_eval
-                        + 119 * lmr_depth
-                        + 90 * i32::from(self.stack[si.index()].static_eval > alpha)
-                        + 164;
+                        + 112 * lmr_depth
+                        + 86 * i32::from(self.stack[si.index()].static_eval > alpha)
+                        + 152;
 
                     if !in_check && lmr_depth < 12 && futility_value <= alpha {
                         if best_value <= futility_value && !is_win(futility_value) {
@@ -2193,7 +2201,7 @@ impl SearchWorker {
 
                     lmr_depth = lmr_depth.max(0);
 
-                    if !self.pos.see_ge(mv, Value::new(-23 * lmr_depth * lmr_depth)) {
+                    if !self.pos.see_ge(mv, Value::new(-25 * lmr_depth * lmr_depth)) {
                         continue;
                     }
                 }
@@ -2213,7 +2221,9 @@ impl SearchWorker {
                 && !self.seek_mate
             {
                 let singular_beta = tt_value
-                    - (59 + 66 * i32::from(self.stack[si.index()].tt_pv && !N::PV)) * depth / 63;
+                    - (947 * depth
+                        + 970 * i32::from(self.stack[si.index()].tt_pv && !N::PV) * depth)
+                        / 1024;
                 let singular_depth = new_depth / 2;
 
                 self.stack[si.index()].excluded_move = mv;
@@ -2231,16 +2241,16 @@ impl SearchWorker {
                 if v < singular_beta {
                     // How far below the margin decides how far to extend: a move that is
                     // singular by a wide margin is more likely to be the only move.
-                    let corr_val_adj = correction_value.abs() / 198_368;
-                    let double_margin = -2 + 204 * i32::from(N::PV)
-                        - 152 * i32::from(!tt_capture)
+                    let corr_val_adj = correction_value.abs() / 201_447;
+                    let double_margin = -2 + 191 * i32::from(N::PV)
+                        - 161 * i32::from(!tt_capture)
                         - corr_val_adj
-                        - 1175 * i32::from(self.histories.tt_move) / 114_178
-                        - i32::from(ply.get() > self.root_depth) * 38;
-                    let triple_margin = 70 + 279 * i32::from(N::PV) - 188 * i32::from(!tt_capture)
-                        + 81 * i32::from(self.stack[si.index()].tt_pv)
+                        - 383 * i32::from(self.histories.tt_move) / 32_768
+                        - i32::from(ply.get() > self.root_depth) * 37;
+                    let triple_margin = 70 + 267 * i32::from(N::PV) - 198 * i32::from(!tt_capture)
+                        + 79 * i32::from(self.stack[si.index()].tt_pv)
                         - corr_val_adj
-                        - i32::from(ply.get() > self.root_depth) * 43;
+                        - i32::from(ply.get() > self.root_depth) * 42;
 
                     extension = 1
                         + i32::from(v < singular_beta - double_margin)
@@ -2250,7 +2260,7 @@ impl SearchWorker {
                     // Multi-cut. The transposition move was assumed to fail high, and with
                     // it excluded the node STILL fails high -- so more than one move does,
                     // and the whole subtree can be skipped.
-                    self.histories.update_tt_move(Bonus::new(-421 - 110 * depth));
+                    self.histories.update_tt_move(Bonus::new(-396 - 102 * depth));
 
                     // The fail-high is evidence about the static evaluation too: the search
                     // found more here than the evaluation said was available, so feed the
@@ -2283,48 +2293,50 @@ impl SearchWorker {
             // A node the table considers important is worth a fuller look once it has been
             // reached, which is why this undoes more than the pre-move increase added.
             if self.stack[si.index()].tt_pv {
-                r -= 3023
-                    + i32::from(N::PV) * 1004
-                    + i32::from(is_valid(tt_value) && tt_value > alpha) * 885
-                    + i32::from(tt_depth >= depth) * (816 + i32::from(cut_node.is_cut()) * 940);
+                r -= 3188
+                    + i32::from(N::PV) * 986
+                    + i32::from(is_valid(tt_value) && tt_value > alpha) * 889
+                    + i32::from(tt_depth >= depth) * (834 + i32::from(cut_node.is_cut()) * 933);
             }
 
-            r += 697;
-            r -= move_count * 65;
-            r -= correction_value.abs() / 26310;
+            r += 696;
+            r -= move_count * 70;
+            r -= correction_value.abs() / 25622;
 
             if cut_node.is_cut() {
-                r += 4026 + 933 * i32::from(tt_move.is_none());
+                r += 4267 + 1031 * i32::from(tt_move.is_none());
             }
             if tt_capture {
-                r += 1079;
+                r += 1057;
             }
 
             // A child that has already produced several cutoffs is an easy node; its
             // siblings can afford to be looked at less carefully.
             if self.stack[si.next().index()].cutoff_count > 1 {
-                r += 264
-                    + 1095 * i32::from(self.stack[si.next().index()].cutoff_count > 2)
-                    + 1138 * i32::from(all_node);
+                r += 257
+                    + 1061 * i32::from(self.stack[si.next().index()].cutoff_count > 2)
+                    + 1154 * i32::from(all_node);
             } else if mv == tt_move {
-                r -= 2179;
+                r -= 1909;
             }
 
             self.stack[si.index()].stat_score = if capture {
                 let captured = self.pos.captured_piece();
-                // No piece value is negative, so the shift is the division -- PARENTHESISED,
-                // because `>>` binds looser than the `+` below it where `/` bound tighter.
-                ((873 * piece_value(captured).get()) >> 7)
-                    + self.histories.captures.get(moved_piece, mv.to(), captured.piece_type())
+                // A signed division over the whole sum: the capture history can be negative,
+                // so neither term may be shifted on its own.
+                (973 * piece_value(captured).get()
+                    + 124
+                        * self.histories.captures.get(moved_piece, mv.to(), captured.piece_type()))
+                    / 128
             } else {
-                (2252 * self.histories.main.get(us, mv.raw())
-                    + 1126
+                (2236 * self.histories.main.get(us, mv.raw())
+                    + 1160
                         * self.histories.continuation.get(
                             self.stack[si.back(1).index()].continuation,
                             moved_piece,
                             mv.to(),
                         )
-                    + 1093
+                    + 1082
                         * self.histories.continuation.get(
                             self.stack[si.back(2).index()].continuation,
                             moved_piece,
@@ -2333,7 +2345,7 @@ impl SearchWorker {
                     / 1024
             };
 
-            r -= self.stack[si.index()].stat_score * 439 / 4096;
+            r -= self.stack[si.index()].stat_score * 429 / 4096;
 
             // The further the window's floor sits ABOVE the static eval, the more a quiet
             // move has to prove to reach it, so reduce it harder; where the eval is already
@@ -2346,7 +2358,7 @@ impl SearchWorker {
             // An all-node will be searched exhaustively whatever happens, so reducing there
             // costs the least and saves the most.
             if all_node {
-                r += r * 276 / (256 * depth + 268);
+                r += r * 268 / (256 * depth + 286);
             }
 
             // While hunting a mate, reduce a checking move a quarter less and any other a
@@ -2373,7 +2385,7 @@ impl SearchWorker {
                     // The reduced search's own result says how much depth this move
                     // deserved: a large margin over the best so far earns more, a narrow
                     // one earns less.
-                    let do_deeper_search = d < new_depth && value > best_value + 53;
+                    let do_deeper_search = d < new_depth && value > best_value + 58;
                     let do_shallower_search = value < best_value + 8;
 
                     new_depth += i32::from(do_deeper_search) - i32::from(do_shallower_search);
@@ -2390,15 +2402,15 @@ impl SearchWorker {
                         );
                     }
 
-                    self.update_continuation_histories(si, moved_piece, mv.to(), Bonus::new(1334));
+                    self.update_continuation_histories(si, moved_piece, mv.to(), Bonus::new(1305));
                 }
             }
             // Step 19. Full-depth search when LMR is skipped
             else if !N::PV || move_count > 1 {
                 if tt_move.is_none() {
-                    r += 1127;
+                    r += 1244;
                 }
-                let d = new_depth - i32::from(r > 5234) - i32::from(r > 5487 && new_depth > 2);
+                let d = new_depth - i32::from(r > 5114) - i32::from(r > 5309 && new_depth > 2);
                 value = -self.node::<NonPv>(
                     -(alpha + 1),
                     -alpha,
@@ -2525,9 +2537,9 @@ impl SearchWorker {
             );
             if !N::PV {
                 self.histories.update_tt_move(Bonus::new(if best_move == tt_move {
-                    918
+                    948
                 } else {
-                    -747
+                    -786
                 }));
             }
         } else if let Some(prev_sq) = prev_sq.square()
@@ -2535,37 +2547,37 @@ impl SearchWorker {
         {
             // No move improved on alpha, so the move that led here is looking good for the
             // opponent. Reward it, scaled by how badly this node failed.
-            let mut bonus_scale = -241;
-            bonus_scale -= self.stack[si.back(1).index()].stat_score / 98;
-            bonus_scale += (59 * depth).min(420);
-            bonus_scale += 186 * i32::from(self.stack[si.back(1).index()].move_count > 9);
-            bonus_scale += 142
-                * i32::from(!in_check && best_value <= self.stack[si.index()].static_eval - 106);
-            bonus_scale += 159
+            let mut bonus_scale = -235;
+            bonus_scale -= self.stack[si.back(1).index()].stat_score / 109;
+            bonus_scale += (59 * depth).min(431);
+            bonus_scale += 200 * i32::from(self.stack[si.back(1).index()].move_count > 8);
+            bonus_scale += 152
+                * i32::from(!in_check && best_value <= self.stack[si.index()].static_eval - 111);
+            bonus_scale += 153
                 * i32::from(
                     !self.stack[si.back(1).index()].in_check
-                        && best_value <= -self.stack[si.back(1).index()].static_eval - 68,
+                        && best_value <= -self.stack[si.back(1).index()].static_eval - 64,
                 );
             bonus_scale = bonus_scale.max(0);
 
             // NON-NEGATIVE by both factors: `bonus_scale` is clamped at zero on the line
-            // above, and `min(150 * depth - 85, 1337)` is at least 65 for `depth >= 1`.
+            // above, and `min(148 * depth - 83, 1217)` is at least 65 for `depth >= 1`.
             // That is what lets the three divisions below be shifts.
-            let scaled_bonus = (150 * depth - 85).min(1337) * bonus_scale;
+            let scaled_bonus = (148 * depth - 83).min(1217) * bonus_scale;
 
             let pc = self.pos.piece_on(prev_sq);
             self.update_continuation_histories(
                 si.back(1),
                 pc,
                 prev_sq,
-                Bonus::new((scaled_bonus * 263) >> 14),
+                Bonus::new((scaled_bonus * 286) >> 14),
             );
 
             let prev_move = self.stack[si.back(1).index()].current_move;
             self.histories.main.update(
                 !us,
                 prev_move.raw(),
-                Bonus::new((scaled_bonus * 215) >> 15),
+                Bonus::new((scaled_bonus * 212) >> 15),
             );
 
             if self.pos.piece_on(prev_sq).piece_type() != PieceType::Pawn
@@ -2576,14 +2588,14 @@ impl SearchWorker {
                     pawn_row,
                     pc,
                     prev_sq,
-                    Bonus::new((scaled_bonus * 324) >> 13),
+                    Bonus::new((scaled_bonus * 329) >> 13),
                 );
             }
         } else if let Some(prev_sq) = prev_sq.square() {
             debug_assert!(prior_capture, "the arm above takes every quiet prior move");
             let captured = self.pos.captured_piece();
             let pc = self.pos.piece_on(prev_sq);
-            self.histories.captures.update(pc, prev_sq, captured.piece_type(), Bonus::new(892));
+            self.histories.captures.update(pc, prev_sq, captured.piece_type(), Bonus::new(847));
         }
 
         if N::PV {
@@ -2631,12 +2643,12 @@ impl SearchWorker {
             && (best_value > self.stack[si.index()].static_eval) == best_move.is_some()
         {
             let limit = super::history::CORRECTION_LIMIT;
-            let scale = if best_move.is_none() { 18 } else { 12 };
+            let scale = if best_move.is_none() { 19 } else { 12 };
             let bonus = Bonus::new(
                 ((best_value - self.stack[si.index()].static_eval) * depth * scale / 128)
                     .clamp(-limit / 4, limit / 4),
             );
-            self.update_correction_history(si, bonus * 1061 / 1024);
+            self.update_correction_history(si, bonus * 1057 / 1024);
         }
 
         best_value
@@ -2858,7 +2870,7 @@ impl SearchWorker {
                 debug_assert!(!is_decisive(best_value), "a stand pat is never decisive");
                 // Blended toward beta rather than returned raw: nothing below this node was
                 // searched, so the full margin was never proved.
-                best_value = Value::new((441 * best_value.get() + 583 * beta.get()) / 1024);
+                best_value = Value::new((478 * best_value.get() + 546 * beta.get()) / 1024);
                 if !tt_hit {
                     tt.store(
                         probe,
@@ -2877,7 +2889,7 @@ impl SearchWorker {
                 alpha = best_value;
             }
 
-            futility_base = self.stack[si.index()].static_eval + 306;
+            futility_base = self.stack[si.index()].static_eval + 316;
         }
 
         // Only plane zero is ever read here: quiescence reaches `score_evasions` at most and
@@ -2998,7 +3010,7 @@ impl SearchWorker {
         }
 
         if !is_decisive(best_value) && best_value > beta {
-            best_value = Value::new((462 * best_value.get() + 562 * beta.get()) / 1024);
+            best_value = Value::new((482 * best_value.get() + 542 * beta.get()) / 1024);
         }
 
         // Step 10. Save the gathered information in the transposition table. The static
@@ -3580,11 +3592,12 @@ mod tests {
     /// multiply — and upstream 47be34c5 has since moved the bound out from under it.
     #[test]
     fn the_continuation_bonus_clears_the_wrap_it_used_to_take() {
-        // The largest bonus the fail-low caller can hand over: `scaled_bonus * 263 / 16384`
-        // once the histories have saturated. It wrapped against the old weights and does
-        // not against the halved ones, which is the whole of the upstream fix.
-        let bonus = Bonus::new(31_978);
-        let (weight, multiplier) = (520, 126);
+        // The largest bonus the fail-low caller can hand over: `scaled_bonus * 286 / 16384`
+        // once the histories have saturated, against the widest weight and multiplier. It
+        // wrapped against the weights before the halving and does not against these, which
+        // is the whole of the upstream fix.
+        let bonus = Bonus::new(30_740);
+        let (weight, multiplier) = (511, 123);
 
         let got = SearchWorker::continuation_delta(bonus, weight * multiplier).get();
         let wide = (i64::from(bonus.get()) * i64::from(weight) * i64::from(multiplier)) / 65_536;
@@ -3594,7 +3607,7 @@ mod tests {
         // Same quotient as the weights it replaced. Halving the numerator and the divisor
         // together is exact because every weight is even, so no history entry moves and no
         // gated number with it.
-        for b in [-31_978, -2210, -1563, 0, 1334, 16_000, 31_978] {
+        for b in [-30_740, -2240, -1563, 0, 1305, 16_000, 30_740] {
             for (half, full) in
                 [(520, 1040), (390, 780), (145, 290), (251, 502), (66, 132), (209, 418)]
             {
@@ -3608,7 +3621,7 @@ mod tests {
     }
 
     /// The multipliers the table above is indexed by, so the sweep covers every scale.
-    const CMHC_MULTIPLIERS_FOR_TEST: [i32; 7] = [94, 103, 110, 106, 119, 126, 121];
+    const CMHC_MULTIPLIERS_FOR_TEST: [i32; 6] = [95, 98, 113, 108, 123, 119];
 
     use std::time::Instant;
 
@@ -3770,19 +3783,17 @@ mod tests {
     }
 
     #[test]
-    fn the_null_move_margin_shift_is_the_division_under_the_max() {
-        // The null-move reduction takes `max(margin / 256, 0)`, and `>> 8` is the same
-        // value there for every margin two scores can produce: equal for a non-negative
-        // margin, and at most zero for a negative one, which the max floors either way.
-        // Checked by exhaustion over the whole reachable domain -- both operands are
-        // bounded by VALUE_INFINITE, so the margin cannot leave twice it.
+    fn the_null_move_margin_floor_commutes_with_the_division() {
+        // The null-move reduction takes `max(margin / 261, 0)`, and flooring the margin at
+        // zero before the division is the same value there for every margin two scores can
+        // produce: equal for a non-negative margin, and at most zero for a negative one,
+        // which the max floors either way. Checked by exhaustion over the whole reachable
+        // domain -- both operands are bounded by VALUE_INFINITE, so the margin cannot leave
+        // twice it.
         let bound = 2 * crate::board::types::VALUE_INFINITE.get();
         for m in -bound..=bound {
-            assert_eq!((m / 256).max(0), (m >> 8).max(0), "margin {m}");
+            assert_eq!((m / 261).max(0), m.max(0) / 261, "margin {m}");
         }
-        // The two DISAGREE without the max, which is what makes moving it a bug rather
-        // than a rearrangement.
-        assert_ne!(-1i32 / 256, -1i32 >> 8);
     }
 
     #[test]
@@ -3800,20 +3811,31 @@ mod tests {
     fn the_multicut_correction_bonus_saturates_at_a_quarter_of_the_limit() {
         // Both ends of the clamp. A quarter of CORRECTION_LIMIT is the cap upstream chose,
         // and /4 read as /2 would let a single multi-cut move the table twice as far.
+        // The cap is applied BEFORE the final 1098/1024, so the result can exceed it.
         let cap = CORRECTION_LIMIT / 4;
-        assert_eq!(multicut_correction_bonus(Value::new(30_000), VALUE_ZERO), cap);
-        assert_eq!(multicut_correction_bonus(VALUE_ZERO, Value::new(30_000)), -cap);
+        assert_eq!(multicut_correction_bonus(Value::new(30_000), VALUE_ZERO), 1098 * cap / 1024);
+        assert_eq!(multicut_correction_bonus(VALUE_ZERO, Value::new(30_000)), 1098 * -cap / 1024);
     }
 
     #[test]
     fn the_multicut_correction_bonus_is_a_flat_fraction_of_the_excess() {
         // The excess is measured from the static evaluation and no depth weights it. Below
         // the clamp the formula is exact, so pin it there.
-        assert_eq!(multicut_correction_bonus(Value::new(100), Value::new(0)), 100 * 664 / 1024);
-        assert_eq!(multicut_correction_bonus(Value::new(300), Value::new(100)), 200 * 664 / 1024);
+        assert_eq!(
+            multicut_correction_bonus(Value::new(100), Value::new(0)),
+            1098 * (100 * 704 / 1024) / 1024
+        );
+        assert_eq!(
+            multicut_correction_bonus(Value::new(300), Value::new(100)),
+            1098 * (200 * 704 / 1024) / 1024
+        );
         // Equal evaluation and value is no evidence at all.
         assert_eq!(multicut_correction_bonus(Value::new(50), Value::new(50)), 0);
-        // 664/1024 and not 664/1000: the divisor is a power of two.
-        assert_ne!(multicut_correction_bonus(Value::new(300), Value::new(0)), 300 * 664 / 1000);
+        // Two truncations, not one: folding 704 * 1098 into a single fraction rounds
+        // differently.
+        assert_ne!(
+            multicut_correction_bonus(Value::new(300), Value::new(0)),
+            300 * 704 * 1098 / (1024 * 1024)
+        );
     }
 }

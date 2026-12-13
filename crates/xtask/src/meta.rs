@@ -742,8 +742,8 @@ const MUTANTS: &[Mutant] = &[
     Mutant {
         label: "futility margin base 45 -> 46",
         file: "crates/rfish-engine/src/search/worker.rs",
-        find: "(45 + depth * 4).min(85)",
-        replace: "(46 + depth * 4).min(85)",
+        find: "(45 + depth * 4).min(87)",
+        replace: "(46 + depth * 4).min(87)",
         gate: "signature",
     },
     Mutant {

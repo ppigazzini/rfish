@@ -290,12 +290,12 @@ codomains:
 
 | expression | scales into |
 | --- | --- |
-| `(133 * depth - 81).min(1487)` | a `Bonus` |
+| `(133 * depth - 85).min(1379)` | a `Bonus` |
 | `alpha - 483 - 318 * depth * depth` | a `Value` margin |
-| `beta - 13 * depth - 47 * i32::from(improving) + 365` | a `Value` margin |
+| `beta - 13 * depth - 46 * i32::from(improving) + 390` | a `Value` margin |
 | `(3 + depth * depth) / (2 - i32::from(improving))` | a move COUNT |
-| `history < -4136 * depth` | a history magnitude |
-| `r += r * 276 / (256 * depth + 268)` | a reduction denominator |
+| `history < -4346 * depth` | a history magnitude |
+| `r += r * 268 / (256 * depth + 286)` | a reduction denominator |
 
 A `Mul` impl has exactly one `Output`. Any single choice leaves the other five needing an
 unwrap, and the choice that serves all six — `Mul<i32> for Depth -> i32` — turns any depth
