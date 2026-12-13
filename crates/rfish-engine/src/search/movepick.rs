@@ -225,19 +225,20 @@ fn full_insertion_sort(moves: &mut [ScoredMove]) {
 /// boundary rather than as a stable sort, because the two produce different permutations
 /// for equal scores.
 fn partial_insertion_sort(moves: &mut [ScoredMove], limit: i32) {
-    if moves.is_empty() {
+    if moves.len() <= 1 {
         return;
     }
-    // `sorted_end` is the index of the last entry in the sorted prefix.
+    // `sorted_end` is one past the sorted prefix, which starts EMPTY: the first entry is
+    // tested against the limit like every other (upstream acfa0bb74).
     let mut sorted_end = 0usize;
-    let mut p = 1usize;
+    let mut p = 0usize;
     while p < moves.len() {
         if moves[p].score >= limit {
             let tmp = moves[p];
-            sorted_end += 1;
             // The entry displaced from the front of the unsorted region takes p's slot.
             moves[p] = moves[sorted_end];
             let mut q = sorted_end;
+            sorted_end += 1;
             while q != 0 && moves[q - 1].score < tmp.score {
                 moves[q] = moves[q - 1];
                 q -= 1;
@@ -982,6 +983,23 @@ mod tests {
         let mut tail = [v[3].score, v[4].score];
         tail.sort_unstable();
         assert_eq!(tail, [-200, -100]);
+    }
+
+    /// A first entry below the limit stays in the unsorted region, so the tail's order is
+    /// upstream's since acfa0bb74. Before it the first entry seeded the sorted prefix
+    /// whatever it scored, and this list ended `-100, -200` instead.
+    #[test]
+    fn the_partial_sort_tests_the_first_entry_against_the_limit() {
+        let mk = |score| ScoredMove {
+            mv: Move::new(
+                Square::make(File::new(0), Rank::new(0)),
+                Square::make(File::new(0), Rank::new(1)),
+            ),
+            score,
+        };
+        let mut v = vec![mk(-100), mk(50), mk(-200), mk(30)];
+        partial_insertion_sort(&mut v, 0);
+        assert_eq!(v.iter().map(|m| m.score).collect::<Vec<_>>(), [50, 30, -200, -100]);
     }
 
     /// Equal scores must keep their generation order, which is what makes the sort's
