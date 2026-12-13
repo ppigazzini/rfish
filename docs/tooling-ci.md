@@ -3,9 +3,11 @@
 `cargo xtask <step>` is the single entry point for every build and every gate. There is no
 Makefile and no shell driver: the gates are Rust, in the workspace, type-checked and
 clippy-linted by the same CI lane that checks the engine — so a gate cannot rot in a way
-the compiler would have caught. The one exception is
-[`../tools/upstream/upstream_oracle.sh`](../tools/upstream/upstream_oracle.sh), which builds
-the upstream oracle: every port carries the same file, so it cannot be Rust.
+the compiler would have caught. The exceptions are the oracle's three files in
+[`../tools/upstream/`](../tools/upstream/README.md):
+[`upstream_oracle.sh`](../tools/upstream/upstream_oracle.sh) builds the upstream oracle,
+`oracle_profile.sh` profiles it and `oracle_counters.py` reads hardware counters against it.
+Every port carries the same files, so they cannot be Rust.
 
 `cargo xtask help` lists every step.
 
@@ -33,10 +35,9 @@ from the passes, and **returns 2 itself** when any member skipped and none faile
 failure outranks a skip, because exit 1 says the tree is wrong where exit 2 only says the
 question was not asked.
 
-That last clause is written as a number because the vaguer version of it — "never counts one
-as green" — was true of the printing and false of the exit code for as long as both existed.
-The aggregate named its three unrun differential gates, on the same run that returned 0 to
-the shell. `gates::parity_outcome` is the decision, and a unit test holds all three cases.
+That last clause is written as a number because printing the skipped gates is not enough: a
+run that names them and returns 0 reads as green to every script. `gates::parity_outcome` is
+the decision, and a unit test holds all three cases.
 
 ## The gates
 
@@ -49,15 +50,13 @@ each asserts.
 
 Cheap and structural first, so a formatting mistake is reported in seconds rather than
 after a two-minute bench. `fmt-fix` is the same gate with the fix applied, and is not one
-`parity` runs. Read the list from `gates::parity` when it matters: prose cannot be gated,
-and a list that drifts by one entry reads exactly like one that has not — **which this list
-did**, by three entries, between `zone-check` landing and anyone reading the sentence above
-it. So the sentence is now a check: `docs-lint` reads this arrow run and compares it to
-`gates::parity_steps`, which is the one list `parity` itself runs from. `negative-control`
-carries the row, and dropping a gate from the prose turns the gate red with both orders
-printed.
+`parity` runs. Read the list from `gates::parity_steps` when it matters: prose cannot be
+gated, and a list that drifts by one entry reads exactly like one that has not. So this one
+is a check: `docs-lint` reads this arrow run and compares it to `gates::parity_steps`, which
+is the one list `parity` itself runs from. `negative-control` carries the row, and dropping a
+gate from the prose turns the gate red with both orders printed.
 
-Two dozen steps, and choosing between them otherwise means reading the rest of this page.
+Choosing between the steps otherwise means reading the rest of this page.
 The column that earns the table is "cannot see", and every entry in it is that gate's own
 stated limit rather than a summary written from memory. The last column is where the gate is
 described, which is the page whose subject it holds; `this page` means the mechanics are here.
@@ -81,15 +80,17 @@ described, which is the page whose subject it holds; `this page` means the mecha
 | `unsafe-lint` | is the workspace forbid still in place | nothing else; it is one property | `rfish_parity` | [architecture.md](architecture.md) |
 | `arch-determinism` | does every tier reach the anchor | tiers this host cannot execute — it names them rather than counting them checked | `rfish_parity` | this page |
 | `tsan` | does a 4-thread search race | a race no 4-thread run happens to take | `rfish_parity` | this page |
-| `sync-status` | is the golden checkout AT the pin | whether the pin is the right pin | `rfish_upstream_check` | this page |
+| `sync-status` | does the golden carry the pin, with its checkout not behind it | whether the pin is the right pin | `rfish_upstream_check` | this page |
 | `negative-control` | do the gates FAIL when they should | a gate with no row | none — local, it mutates the tree | this page |
-| `perf-budget`, `budget-ab` | what a node costs, and what startup costs | cache, branches, latency; and without `--syzygy`, the tablebase reader entirely | none — local, per-machine golden | [performance.md](performance.md) |
+| `perf-budget`, `budget-ab` | what a node costs, and what startup costs | cache, branches, latency; and without `--syzygy`, the tablebase reader entirely | none — local: a per-machine golden, or a working tree against a ref | [performance.md](performance.md) |
+| `warm-ab` | what a node costs in a WARM 60-ply replay, against a ref | a verdict: it reports a ratio and has no stored row to regress against | none — local, a warm replay under callgrind on both sides | [performance.md](performance.md) |
 | `codegen-equiv` | did the compiler emit what it emitted before | anything that changes a SIGNATURE: retyping a parameter renames the symbol, and it matches bodies by name | none — local, needs a working tree | [performance.md](performance.md) |
 | `counters` | cache and branch behaviour against upstream | where the cost is, per component; and AVX-512 tiers | none — local, needs an oracle and a PGO build | [performance.md](performance.md) |
+| `perf` | instructions, then a paired wall clock, against upstream | a verdict: it reports a ratio with its spread; and instructions at AVX-512 tiers | none — local, needs an oracle and a PGO build | [performance.md](performance.md) |
 | `fuzz` | does hostile input reach a panic | anything the generator does not produce | `rfish_fuzz` | this page |
 | `test` | do the unit and property suites hold, under the gate profile where `debug_assert!` and `overflow-checks` are ON | anything only a whole search reaches | `rfish_parity` | this page |
 | `fmt`, `clippy` | is the source the shape the toolchain agrees on | every property below the surface, which is all of them | `rfish_parity` | this page |
-| `parity` | every gate above that needs no build of upstream | whatever it SKIPPED — which it names, separately from the passes | `rfish_parity` | this page |
+| `parity` | every gate `gates::parity_steps` lists, in that order; a member that needs an upstream build SKIPS without one | whatever it SKIPPED — which it names, separately from the passes | none — excused: CI runs its members as separate jobs | this page |
 
 **The stacked rows are the ones a reader gets wrong.** `signature` and `golden` both watch one
 binary and only one of them reads what it SAID. `tb` and the probing budget both drive the
@@ -100,18 +101,18 @@ The lane column is here and not repeated per section, so there is one copy to ke
 A gate whose lane is "none" is excused in `lane-coverage` with a reason, and the reason is
 capability or cost — never that nobody got round to it.
 
-**`perf-budget`, `budget-ab`, `codegen-equiv` and `counters` are the cost axes, and their
-mechanics are [performance.md](performance.md)'s.** They answer a different question
-from everything else on this page — not whether the engine is right but what it costs — and
-the conditions a ratio needs before it means anything are stated there once, beside the
-instruments that need them.
+**`perf-budget`, `budget-ab`, `warm-ab`, `codegen-equiv`, `counters` and `perf` are the cost
+axes, and their mechanics are [performance.md](performance.md)'s.** They answer a different
+question from everything else on this page — not whether the engine is right but what it
+costs — and the conditions a ratio needs before it means anything are stated there once,
+beside the instruments that need them.
 
 ### `signature`
 
 The anchor. `bench` must reproduce `tools/signature.golden`.
 
-**The depth is upstream's**, which became affordable when the NNUE forward pass landed and
-the tree stopped being enormous. Read it from `crates/xtask/src/gates.rs`, never from prose.
+**The depth is upstream's.** Read it from `SIGNATURE_DEPTH` in `crates/xtask/src/gates.rs`,
+never from prose.
 The COUNT is upstream's too: the golden equals a pristine upstream build's `Bench:` at the
 pin, so a diff is a porting REGRESSION rather than a tuning difference — see
 [CONTRIBUTING.md](../CONTRIBUTING.md), "One number, and what a diff against it means".
@@ -130,14 +131,14 @@ version found four differentials that had quietly stopped being lanes — `upstr
 the finish line of that whole port, among them. rfish's first run found one:
 **`arch-determinism` ran nowhere**, which is the gate AGENTS.md tells you to run after
 touching an NNUE kernel and the only one that can see an ISA-gated divergence, since
-`signature` builds the portable arm alone. It is now a blocking job in
-`rfish_parity.yml`, where both siblings run their equivalent — 90s locally over all five
-tiers is what makes that affordable.
+`signature` builds the portable arm alone. It is a blocking job in `rfish_parity.yml`, where
+both siblings run their equivalent — 90s locally over all five tiers is what makes that
+affordable.
 
 Giving a local gate its first lane is where it meets a host it had never met. This one had
 only ever run on AVX-512 boxes, so nobody had asked whether a runner could EXECUTE the tier
 it builds; the first CI run drew an AMD runner and died on SIGILL at the third tier. See
-[`arch-determinism`](#arch-determinism) for what the gate now derives from the host.
+[`arch-determinism`](#arch-determinism) for what the gate derives from the host.
 
 The excused list is the hole, so it expires in its own direction: a step excused that DOES
 run somewhere is reported as a stale excuse, and a unit test refuses an excuse naming a step
@@ -145,25 +146,29 @@ the dispatch table no longer has. Two extraction bugs the sibling ports paid for
 here too — a step named in a workflow **comment** is not a step the workflow runs, and a
 word boundary that accepts a hyphen lets `xtask net-fetch` satisfy `xtask net`.
 
-### Two framework checks with no subject here
+### Two framework checks not ported here
 
-The sibling ports carry two more meta-gates. Neither is ported, and the reason is the same in
-both cases — **a gate with no subject is a gate that compares nothing**, which is the failure
-the section below refuses:
+The sibling ports carry two more meta-gates. Neither is ported, and each has a subject here
+in `tools/upstream/oracle_counters.py`, so the hole is a gap rather than a design:
 
 - **`tools-smoke`** asserts that a tool no lane invokes still runs. ../mcfish had four such
-  tools in `tools/`, one of which had rotted exactly as predicted. rfish has none: every tool
-  here IS an `xtask` step, so `lane-coverage` covers the whole set and a broken one fails to
-  compile in the same CI lane that checks the engine.
+  tools in `tools/`, one of which had rotted exactly as predicted. rfish has one:
+  `oracle_counters.py`, which no workflow and no `xtask` step runs, so a broken copy surfaces
+  only when someone next measures with it. The other scripts run in a lane —
+  `upstream_oracle.sh` in `rfish_upstream_check.yml`, `oracle_profile.sh` through
+  `fingerprint` there, `tools/site.py` in `rfish_site.yml` — and every other tool here IS an
+  `xtask` step, which `lane-coverage` covers and the CI lane that checks the engine compiles.
 - **`counter-validate`** validates a `perf_event_open` counter against two workloads with
-  known bottlenecks, because an instrument is a hypothesis until something confirms it. rfish
-  measures with **callgrind**, which counts retired instructions deterministically rather than
-  sampling a hardware counter, so there is no counter to validate. What that leaves unchecked
-  is different and is stated where it belongs: `perf-budget` measures startup separately and
-  now gates it on its own tolerance, and the paired A/B reports its spread.
+  known bottlenecks, because an instrument is a hypothesis until something confirms it. The
+  gates measure with **callgrind**, which counts retired instructions deterministically
+  rather than sampling a hardware counter; `oracle_counters.py` reads `perf_event_open`
+  counters — cycles, IPC, cache and branch misses — and nothing validates them. What callgrind
+  leaves unchecked is stated where it belongs: `perf-budget` measures startup separately and
+  gates it on its own tolerance, and the paired A/B reports its spread.
 
-If either acquires a subject — a shell tool in `tools/`, a sampling profiler in the loop —
-it acquires a gate at the same time.
+Until one is ported, read a figure from `oracle_counters.py` as unvalidated: its own
+refusals — another compiler, another tree or net, a multiplexed counter — are the only checks
+it carries.
 
 ### A gate that compared nothing must not pass
 
@@ -171,7 +176,7 @@ it acquires a gate at the same time.
 `failures.is_empty()` can report "0 of 0 match" and exit 0. That is worse than a bare zero:
 it does not merely pass having compared nothing, it publishes a comparison it never made.
 `runner::compared_something` is the refusal, and `perft`, `golden`, `golden-audit`,
-`nnue-check`, `tb` and both halves of `fuzz` are wired to it.
+`nnue-check`, `tb`, `arch-determinism` and `fuzz`'s UCI harness are wired to it.
 
 The distinction it draws is deliberate: a **missing** corpus is `Skipped` at exit 2 — the
 gate could not run — while a corpus that is present and yields nothing is a rig fault and
@@ -210,7 +215,7 @@ the file, and the run ends by rebuilding and running `signature` green: the tree
 clean by running a gate, not by asserting it.
 
 ```sh
-cargo xtask negative-control          # ... of ... gate(s) detected their mutation, restored
+cargo xtask negative-control    # ... of ... gate(s) detected their mutation, tree restored
 ```
 
 **Perturb the value, do not remove the bound.** A mutant aimed at an evaluation must leave
@@ -238,7 +243,7 @@ runs. `meta::tests::every_mutation_still_matches_the_file_it_targets_exactly_onc
 that: it reads each row's file and requires the pattern exactly once — the runner replaces
 *every* occurrence, so an ambiguous pattern mutates more than the row describes — and checks
 the row's gate is still a step. It costs a file read per row and runs inside `test`, which
-`parity` runs, so the rot is now reported by the cheap gate and not only by the expensive one.
+`parity` runs, so the rot is reported by the cheap gate and not only by the expensive one.
 
 ### `arch-determinism`
 
@@ -276,10 +281,12 @@ the run to make after touching a kernel.
 
 ## Running the engine
 
-**Always from `resources/`.** The engine looks for its net relative to the working
-directory, so a run from the repository root silently finds none and produces an unrelated
-number — one that looks entirely plausible. `runner::drive` sets the working directory for
-every gate; a hand-run measurement must do the same. `perf-budget` asserts the
+**From the repository root or from `resources/`.** `nnue::search_paths` looks for the net
+in the working directory and a `resources/` below it, then in the executable's directory and
+a `resources/` below that, so a run from anywhere else finds none, says so in one
+`info string` line, and searches on the classical scaffolding — an unrelated number that
+looks entirely plausible. `runner::drive` runs every gate from `resources/`; a hand-run
+measurement must start where the net is found too. `perf-budget` asserts the
 `NNUE evaluation using …` line for the same reason: a budget measured without a net is a
 budget for the classical fallback.
 
@@ -298,10 +305,10 @@ inherit it.
 ### A flag the step does not read is REFUSED, not ignored
 
 Every flag reader in `xtask` is `arg_value`/`has_flag`, which scan the whole argument vector
-for a literal and fall back to a default when they do not find it. Nothing asked whether a
-flag was one the step knows, so `--teir avx2` completed, exited 0, and reported a number
-measured at the default tier — under a heading naming the tier it resolved rather than the
-one it was given. `STEP_FLAGS` in `crates/xtask/src/main.rs` declares what each step reads
+for a literal and fall back to a default when they do not find it. Unchecked, `--teir avx2`
+completes, exits 0, and reports a number measured at the default tier — under a heading
+naming the tier it resolved rather than the one it was given. `STEP_FLAGS` in
+`crates/xtask/src/main.rs` declares what each step reads
 and `check_flags` refuses the rest before the step runs, because a step that reaches its own
 defaults has already decided what to measure.
 
@@ -321,6 +328,8 @@ position cannot matter here, because the readers scan the whole vector, and what
 was any question about whether the flag was known.
 
 ### The tiers are enumerated, and `native` only SELECTS one
+
+`TIERS` in `crates/xtask/src/perf.rs` owns the table; this copy is not checked against it.
 
 | tier | `-C target-cpu` | upstream `ARCH=` | callgrind |
 |---|---|---|---|
@@ -356,36 +365,41 @@ added and checked on a runner without AVX-512 is a rung nothing benched. The gat
 what it left unbenched for exactly this reason — read that line, do not read the exit code
 alone.
 
-`cargo xtask build --arch <tier>` and `perf --tier <tier>` now resolve through **one** table.
-`--arch` took its argument as a raw `-C target-cpu`, so the tier vocabulary every measurement
-is quoted in — `sse41`, `avx2`, `native` — was the one vocabulary it did not accept, and
-`--arch avx2` died inside rustc naming neither the flag nor the tier.
+`cargo xtask build --arch <tier>` and `perf --tier <tier>` resolve through **one** table,
+through `perf::target_cpu_for`, so `--arch` takes the tier vocabulary every measurement is
+quoted in — `sse41`, `avx2`, `native` — and refuses an unknown tier by listing the known
+ones. A raw `-C target-cpu` there would send `--arch avx2` into rustc, to die naming neither
+the flag nor the tier.
 
 ## Resyncing to a newer upstream
 
 ### `sync-status` — the pin, read in both directions
 
 `tools/upstream/UPSTREAM_BASE` names the commit rfish claims to match, and everything
-differential here is built from `../Stockfish`. The pin is therefore only meaningful while
-that checkout is actually **at** it, and nothing local asserted that: CI checked how far
-upstream's *master* had moved, which is a different question.
+differential here comes from `../Stockfish`: `tools/upstream/upstream_oracle.sh` builds the
+oracle from `git archive` of the pin out of that clone's object store, and every by-hand read
+of upstream source reads its working tree. The first needs only that the golden CARRIES the
+pin; the second needs the checkout not to be behind it. How far upstream's *master* has moved
+is a different question, and the drift job below answers it.
 
 **The two directions are not the same finding.** A checkout **ahead** of the pin is normal —
 upstream moved, the port has not followed — and prints the commit list, which is the re-port
 worklist. A checkout **behind** the pin is a defect in the workspace and goes RED: it is the
-golden, so every oracle built from it, and every grep of it, answers from source this tree has
-already ported past. Counting only the first direction reports that state as "in sync", which
-is worse than silence — it asserts the thing a reader would otherwise go and verify. A pin the
-golden does not contain is red for the same reason: "0 commits behind" for a SHA nobody can
-resolve is a drift report over nothing.
+golden, so every grep of it answers from source this tree has already ported past. Counting
+only the first direction reports that state as "in sync", which is worse than silence — it
+asserts the thing a reader would otherwise go and verify. A pin the golden does not contain is
+red for the same reason: "0 commits behind" for a SHA nobody can resolve is a drift report
+over nothing.
 
-It runs in the weekly `rfish_upstream_check.yml`, immediately after that lane checks the
-golden out at the pin — `--detach <pin>` can only be wrong quietly.
+It runs in the weekly `rfish_upstream_check.yml`, in the `fidelity` job after the oracle
+build. The golden there is a fresh clone of upstream's master, so the step asserts that the
+clone carries the pin and prints the commits past it.
 
 **rfish has no `UPSTREAM_TARGET`, deliberately.** ../mcfish carries a second pin because it is
 mid-catch-up and needs to name the commit it is aiming at while the base says what it matches
-today. A sync here is atomic: the base and `tools/signature.golden` advance in the same
-commit, and a sync that cannot land bit-exact is a bug report rather than a sync. There is no
+today. A sync here is atomic: the base advances, and `tools/signature.golden` with it when the
+bench moves, in one commit, and a sync that cannot land bit-exact is a bug report rather than
+a sync. There is no
 catch-up state for a second pin to describe, and a file with no role is scaffolding this tree
 deletes rather than adds.
 
@@ -408,14 +422,13 @@ Each of these would otherwise produce a green gate over a wrong engine:
   pass. `tools/upstream/upstream_oracle.sh` keys a build by the commit it was made from and
   installs it only once it benches that commit's own `Bench:`, so a differential gate finds
   the pin's build or finds none.
-- **A golden cannot see a divergence from upstream, so ADJUDICATE it.** `cargo xtask
-  golden-audit` drives upstream through the same cases and diffs. It found three real
-  differences the goldens had been recording as correct for as long as they existed.
-- **A golden pins THIS engine, so a golden alone cannot see a divergence from upstream.**
-  The last sync's `search.golden` had recorded a `bestmove` with no ponder move for years,
-  green every run, while upstream printed one — `extract_ponder_from_tt` had never been
-  ported. Re-deriving a golden records whatever the engine now does. Before accepting one,
-  drive the same case through the ORACLE and diff.
+- **A golden pins THIS engine, so it cannot see a divergence from upstream: ADJUDICATE it.**
+  `cargo xtask golden-audit` drives upstream through the same cases and diffs. It found three
+  real differences the goldens had been recording as correct for as long as they existed, and
+  `search.golden` once recorded a `bestmove` with no ponder move, green every run, while
+  upstream printed one — `extract_ponder_from_tt` had never been ported. Re-derive with
+  `golden-audit --write`, which writes upstream's bytes; `golden-update` refuses, because it
+  would record whatever rfish does.
 
 **Driving the oracle needs a driver that waits.** Upstream runs `go` on a separate thread and
 treats end-of-input as `quit`, so a script that writes every line at once and closes stdin
@@ -434,14 +447,14 @@ The workflow files are named for the port and then for what they gate, as `../zf
 are: **the file name and the displayed name are read in a list of four repositories' runs**,
 and `CI` says only that a repository has some. Job names carry the platform for the same
 reason — a red `test` says nothing a reader can act on, where `macOS aarch64 test` names the
-one architecture no other lane covers. A workflow with ONE lane names it for what the lane
+one architecture no other lane covers. A lane with no platform twin is named for what it
 proves instead, because there is no sibling lane to tell it apart from: `Deep perft against
 the reference counts`, `Detect upstream drift`, `Fidelity against the pinned oracle`. The
 fuzz matrix names the HARNESS for the reason the `test` matrix names the platform, which is
 the one the fuzz section below turns on.
 
 Job **ids** follow the same rule one level down, and where all three ports run the same lane
-they now spell it the same way: `parity`, `tsan-race` and `valgrind` are identical in
+they spell it the same way: `parity`, `tsan-race` and `valgrind` are identical in
 `rfish_parity.yml`, `zfish_parity.yml` and `mcfish_parity.yml`. That is worth the churn only
 because these three files get read side by side — a session that fixes a lane in one port
 almost always has to check the other two, and `gates` against `parity` is a rename to hold in
@@ -454,8 +467,9 @@ zfish has no equivalent, so there is no two-of-three spelling to converge on.
 **Renaming a lane is cheap HERE, and check both halves before assuming it is cheap again.**
 A job id is named by a `needs:` edge, from inside the same file; a displayed name is named by
 a REQUIRED STATUS CHECK, from the branch protection rules, and orphaning one leaves the
-branch waiting forever on a check that will never report. No workflow here has a `needs:` edge
-and `main` is unprotected — `gh api repos/:owner/:repo/branches/main/protection` answers
+branch waiting forever on a check that will never report. The one `needs:` edge here is
+`rfish_site.yml`'s `deploy` on `build`, no lane in `rfish_parity.yml` is named by one, and
+`main` is unprotected — `gh api repos/:owner/:repo/branches/main/protection` answers
 `404 Branch not protected` — so both renames touched nothing but the rows of this page.
 
 Every lane, which is what the file has rather than the ones worth mentioning:
@@ -475,8 +489,9 @@ Every lane, which is what the file has rather than the ones worth mentioning:
 `aarch64-unknown-linux-gnu` and `x86_64-pc-windows-gnu`, to catch a `cfg` creeping into
 engine code, and the `test` matrix already compiles and tests the engine natively on aarch64
 (macOS) and on Windows. The engine's only platform conditionals are `cfg!(windows)`, for the
-`SyzygyPath` separator, and x86 `target_feature`s; each reads the same on windows-gnu as on
-the Windows row, and on aarch64-linux as on the macOS row, so the lane checked nothing those
+`SyzygyPath` separator, x86 `target_feature`s, and the pointer width the compiler line
+reports; each reads the same on windows-gnu as on the Windows row, and on aarch64-linux as on
+the macOS row, so the lane checked nothing those
 rows do not run. Every lane reads its toolchain from `rust-toolchain.toml` rather than naming
 a channel, because that file overrides whatever the action installs: a hard-coded channel
 installs one toolchain and silently runs another.
@@ -494,9 +509,9 @@ file's MAGIC NUMBER rather than the HTTP status alone: a mirror that answers a m
 with a 200 and an HTML error page would otherwise be stored as a table and fail much later
 inside the decoder, reported as a corrupt file rather than as a bad download.
 
-Without it the tablebase-dependent golden case skips in CI, and a case that can only skip
+Without it the tablebase-dependent golden cases skip in CI, and a case that can only skip
 there is a case nobody notices breaking. `tb` itself stays out of the push lanes, because
-it needs a pristine upstream BUILD as well as the data — that half has not changed.
+it needs a pristine upstream BUILD as well as the data.
 
 **The fetch is BEST EFFORT in every lane**, as `../mcfish` runs its own: a tablebase mirror
 is not this project's dependency to be held hostage by. `tb-fetch` installs every file it
@@ -510,8 +525,8 @@ cached partial set would stay pinned until the fetcher changed — and every dow
 bounded in time, because a mirror that stalls would otherwise hang the step into the
 JOB's timeout, which `continue-on-error` cannot absorb.
 
-The push lanes also carry `tsan-race` and `valgrind`, which both sibling ports gate on and
-this one did not. **`forbid(unsafe_code)` is not an answer to either.** It rules out the
+The push lanes also carry `tsan-race` and `valgrind`, which both sibling ports gate on too.
+**`forbid(unsafe_code)` is not an answer to either.** It rules out the
 pointer mistakes a C++ port has to fear and rules out nothing about ATOMICS: the shared
 table, the stop flag and the node counters are `Relaxed` by design, and an ordering that is
 too weak is a logic bug the type system is happy with. `cargo xtask tsan` runs a four-thread
@@ -531,7 +546,7 @@ from the nav or the index table and writes `site-src/`, then `zensical build --s
 it, failing on a dead link, a missing anchor or a page off the nav ([writing.md](writing.md)).
 It runs no `cargo xtask` step, so `lane-coverage` has nothing to read in it.
 
-`rfish_upstream_check.yml` is a third workflow, weekly rather than on push. It fetches
+`rfish_upstream_check.yml` runs weekly rather than on push. Its `upstream-check` job fetches
 upstream's master and reports how many commits the pin in `tools/upstream/UPSTREAM_BASE` is
 behind, with the subjects of what is missing. It is DETECTION only and never gates: a red
 merge button for upstream having moved would block work that has nothing to do with it.
@@ -544,19 +559,21 @@ added after that lesson rather than before it.
 A pin upstream's history does not contain fails the lane loudly, because "0 commits behind"
 and "that SHA does not exist" are indistinguishable in the count alone.
 
-Its second job asks a DIFFERENT question — not "has upstream moved" but "is rfish still
-faithful to the pin it already claims to match" — and runs the four gates that need an
-upstream BUILD and therefore cannot live in a push lane: `nnue-check`, `tb`, `golden-audit`
-and `upstream-nodes`. The last is the strongest fidelity probe here, because `signature` pins
-one fixed list, the goldens pin fixed scripts and `nnue-check` pins a fixed FEN file, while a
-position reached by random legal play appears in none of them. Until this job existed all four
-ran only when someone remembered to run them.
+Its `fidelity` job asks a DIFFERENT question — not "has upstream moved" but "is rfish still
+faithful to the pin it already claims to match" — and runs the gates that need an upstream
+BUILD and therefore cannot live in a push lane: `nnue-check`, `tb`, `golden-audit`,
+`upstream-nodes` and `fingerprint`, after `sync-status`, and ends by building the
+`oracle --tier avx2` cost variant so that command cannot rot between measurements. The file
+is the list; read it there. `upstream-nodes` is the strongest fidelity probe here, because
+`signature` pins one fixed list, the goldens pin fixed scripts and `nnue-check` pins a fixed
+FEN file, while a position reached by random legal play appears in none of them.
 
-The oracle for that job is `tools/upstream/upstream_oracle.sh`'s default build at the pin: the gates look for that commit and no other.
+The oracle for that job is `tools/upstream/upstream_oracle.sh`'s default build at the pin:
+the gates look for that commit and no other.
 
 ### The fuzz lane
 
-`rfish_fuzz.yml` is a second workflow, on a nightly schedule rather than on push. It runs
+`rfish_fuzz.yml` runs on a nightly schedule rather than on push. It runs
 `cargo xtask fuzz`, which drives three harnesses: mutated UCI text at the shipped binary,
 random legal positions through the real search in-process, and mutated table bytes at the
 Syzygy decoder. Three harnesses because they fail differently. Subprocess fuzzing spends
@@ -619,13 +636,14 @@ cannot see.
 counter moved over a2a3`. A green fuzz target that has never been shown to go red is a
 decoration.
 
-**Found and FIXED: `go` with a malformed argument.** Seed 999,
-`go value Hash binc isready SyzygyPath`. rfish accepted the bad value silently and then
-searched unbounded; upstream rejects the whole command. Every key in a `go` takes a value,
-and the values are parsed as `i64` because that is what upstream parses at and both edges are
-observable -- `movestogo -5` is accepted there, `nodes 99999999999999999999` is rejected for
-overflow. The error line is byte-identical to a pristine upstream build's, diffed rather than
-eyeballed.
+**A `go` with a malformed argument is rejected whole, as upstream rejects it.** Seed 999,
+`go value Hash binc isready SyzygyPath`, is the input that showed it: a key with no usable
+value fails the command rather than searching unbounded. `Engine::parse_limits` reads each
+value at upstream's own width, key by key — `i64` for the clocks, `i32` for `depth`,
+`movestogo`, `mate` and `perft`, `u64` for `nodes` — because the width is the accept/reject
+boundary a GUI can observe: `movestogo -5` is accepted there, `depth 3000000000` and
+`nodes 99999999999999999999` are rejected for overflow. The error line is byte-identical to a
+pristine upstream build's, diffed rather than eyeballed.
 
 **How the step delivers its stops, and why it is not a knob.** One `stop` per line of the
 burst, each after a pause. A burst can start SEVERAL unbounded searches — `go infinite`,
@@ -642,20 +660,20 @@ wedges somewhere past three hundred. A fuzz step is only ever run to its budget 
 nightly job, so a harness bug that needs 300 scripts to show up is one a developer running it
 for thirty seconds will never see. Run it at the scheduled budget before believing it.
 
-**Found and FIXED: a buffered `stop` could not end an unbounded search.**
+**A buffered `stop` has to end an unbounded search.**
 
   printf 'position startpos\ngo mate 1\nstop\nisready\nquit\n' | ./stockfish
 
-Upstream answers; rfish does not. The cause is structural rather than a parse bug. Upstream
-reads and dispatches on ONE thread, so its `go` is fully dispatched before the next line is
-looked at. rfish reads ahead on a reader thread -- which is what lets a `stop` reach a search
-already running -- and that same read-ahead means the reader requests the stop BEFORE the
-main loop has dispatched the `go`, whose `SharedState::reset` then clears it. A `stop` that
-arrives after the search starts works correctly; only the buffered ordering loses.
+Upstream answers, and so must rfish. The hazard is structural rather than a parse bug.
+Upstream reads and dispatches on ONE thread, so its `go` is fully dispatched before the next
+line is looked at. rfish reads ahead on a reader thread -- which is what lets a `stop` reach a
+search already running -- and that same read-ahead means the reader requests the stop BEFORE
+the main loop has dispatched the `go`, so anything that cleared the flag when the search
+starts would drop it. A `stop` that arrives after the search starts is the easy case.
 
-The fix is a split, and it took two attempts. `SharedState::reset` no longer touches the stop
-flag; `clear_stop` owns it, and is called at the earliest point that OBSERVES a search
-command. There are two such points, which is what the first attempt got wrong:
+So the clear is split from the reset. `SharedState::reset` leaves the stop flag alone;
+`clear_stop` owns it, and is called at the earliest point that OBSERVES a search command.
+There are two such points:
 
 | entry | who clears |
 |---|---|
@@ -663,8 +681,7 @@ command. There are two such points, which is what the first attempt got wrong:
 | a direct `Engine::handle` — tests, golden harnesses | `cmd_go` / `cmd_bench`, gated on `reader_owns_stop` |
 
 Doing it in both would race the reader and undo a real `stop`; doing it in neither leaves a
-stale one to truncate the next search. Both mistakes were made before the flag existed — the
-first attempt cleared only in the reader and broke the unit suite and the `search` golden.
+stale one to truncate the next search.
 
 A third clear closes the loop: `ThreadPool::search` drops the stop it raised to bring its own
 helpers home, at the END of the search. Without it, a `go` following a `go` inherits the
@@ -680,16 +697,13 @@ engine enables `portable_simd`, which no stable channel accepts.
 
 `pre-commit` wires the fast half of the same set to run before a commit exists.
 
-### Two things about CI that are easy to get wrong, and were
+### Things about CI that are easy to get wrong, and were
 
-**`rust-toolchain.toml` beats whatever the workflow installs**, and that is now the whole
-design rather than a trap to route around. Every lane reads the channel OUT of that file and
-hands it to `.github/actions/setup-rust`, so the toolchain it installs is the toolchain that
-runs. Hard-coding a channel in the workflow instead would install one and silently run
-another, with that other one's components.
-
-That trap used to be worked around in the msrv lane with an explicit `cargo +<version>`.
-The lane is gone (above), and with it the only place the two could disagree.
+**`rust-toolchain.toml` beats whatever the workflow installs**, and that is the whole design
+rather than a trap to route around. Every lane reads the channel OUT of that file and hands it
+to `.github/actions/setup-rust`, so the toolchain it installs is the toolchain that runs.
+Hard-coding a channel in the workflow instead would install one and silently run another,
+with that other one's components.
 
 **The toolchain comes from rustup, not from an action.** Every third-party action here runs
 the commit the workflow lockfile names for its tag (below), and that holds only while the tag
@@ -706,33 +720,33 @@ drift. Lanes name it as `$/.github/actions/setup-rust`, the form `zizmor`'s
 `no_lane_installs_its_toolchain_through_a_third_party_action` in `crates/xtask/src/meta.rs`
 fails on a toolchain installed by any third-party action, under `cargo xtask test`.
 
-**The workflows are audited like the code.** Every `uses:` names a release tag, and
-`.github/workflows/actions.lock`, which `gh actions-lock` writes, names the commit each tag
-resolved to when it was locked and the repository behind it; the runner runs that commit and
-refuses one only a fork carries. The `actions-lock` job reads the file against the workflows
-and upstream with `gh actions-lock --verify`, so a `uses:` with no entry, or a tag moved off
-its commit, fails there; after a change to a `uses:`, run `gh actions-lock` to write the
-entry, and nobody edits the file by hand. Every checkout sets `persist-credentials: false` —
-no job pushes, and every clone here is of a public repository — and no `${{ }}` expression
+**The workflows are audited like the code.** Every third-party `uses:` names a release tag,
+and `.github/workflows/actions.lock`, which `gh actions-lock` writes, names the commit each
+tag resolved to when it was locked and the repository behind it; the runner runs that commit
+and refuses one only a fork carries. The `actions-lock` job reads the file against the
+workflows and upstream with `gh actions-lock --verify`, so a `uses:` with no entry, or a tag
+moved off its commit, fails there; after a change to a `uses:`, run `gh actions-lock` to write
+the entry, and nobody edits the file by hand. Every checkout sets `persist-credentials: false`
+— no job pushes, and every clone here is of a public repository — and no `${{ }}` expression
 is spliced into a `run:` script: a dispatch input reaches its command through `env:`, as the
 fuzz lane's budget and seed do. The `zizmor` job holds both with `uvx zizmor==1.33.1
 .github/` and the job token for the online audits, and reads the lockfile, taking a tag it
-locks as pinned; the version is pinned so a zizmor release cannot redden an unchanged tree. `.github/dependabot.yml` proposes
-action updates weekly, seven days after a release, the setting zizmor's
-`dependabot-cooldown` audit reads. Every job names its image — `ubuntu-26.04`, `macos-26`,
+locks as pinned; the version is pinned so a zizmor release cannot redden an unchanged tree.
+`.github/dependabot.yml` proposes action updates, and the docs group's `uv.lock`, weekly and
+seven days after a release, the setting zizmor's `dependabot-cooldown` audit reads. Every job
+names its image — `ubuntu-26.04`, `macos-26`,
 `windows-2025` — rather than a `-latest` alias, so no image moves under a lane.
 
 **The toolchain is read with `sed`, not `grep -oP`.** `-P` is a GNU extension. macOS ships
 BSD grep, which rejects the flag outright, and Git Bash on Windows is frequently built
-without PCRE. The `msrv` lane got away with `grep -oP` for as long as it existed because it
-ran only on `ubuntu-latest`; the step that replaced it runs in the three-OS `test` matrix,
-where the same line breaks two of the three. A shell one-liner that has only ever run on
-Linux is not portable, it is untested.
+without PCRE. The step runs in the three-OS `test` matrix, where `grep -oP` breaks two of
+the three rows; a lane that runs only on Linux would never show it. A shell one-liner that
+has only ever run on Linux is not portable, it is untested.
 
-**The declared MSRV is now documentation, not a gated property.** `Cargo.toml` says 1.88
+**The declared MSRV is documentation, not a gated property.** `Cargo.toml` says 1.88
 because 1.87 rejects the `let` chains in the move picker, the network path search and the
 tablebase registry. It does NOT mean a 1.88 toolchain can build this — none can, because of
 `portable_simd`. The number is kept for two reasons: clippy's lint set is MSRV-aware, so an
 API stabilised after it stays suppressed until it moves, and it still records which stable
-features the source leans on. Nothing verifies it any more; treat it accordingly. The real
+features the source leans on. Nothing verifies it; treat it accordingly. The real
 requirement is the dated nightly in `rust-toolchain.toml`.
