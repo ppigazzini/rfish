@@ -1547,7 +1547,6 @@ data-shaped lead, and `StackEntry` at 72 bytes against upstream's 56 is part of 
 | gate | what it proves here | owned by |
 |---|---|---|
 | `nnue-check` | the RAW network output equals a pristine upstream build's, position by position | this page |
-| `net-roundtrip` | the format reader and the writer agree, so an order stated twice is welded | this page |
 | `signature` | how that output is USED once the search has it — which `nnue-check` cannot see | [tooling-ci.md](tooling-ci.md) |
 | `perf-budget` | what the forward pass and the accumulator COST, which no gate in `parity` can see | [performance.md](performance.md) |
 
@@ -1577,16 +1576,3 @@ The batching also made a real difference visible that the per-position form had 
 compares the two engines' line COUNTS, and rfish was answering two positions upstream
 declined.
 
-### `net-roundtrip`
-
-`export_net` writes the network back out and the gate reads it in again, byte for byte. The
-format is stated twice — once in the reader and once in the writer — and only a round trip
-welds the two statements together.
-
-It is aimed at the one output path nothing else drives. A writer can drift from its reader
-while the engine evaluates and searches exactly as before: measured, `signature` and
-`nnue-check` both stay green over a mutant that swaps two of the writer's eight operations
-and emits a net this build cannot read back. A gate that only reads what the engine CONSUMES
-cannot see that.
-
-It says nothing about whether either half matches UPSTREAM's format. That is `nnue-check`.

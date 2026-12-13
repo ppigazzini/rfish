@@ -266,26 +266,11 @@ impl Engine {
                     let _ = writeln!(out, "info string Cannot flip the position: {e}");
                 }
             }
-            // Write the loaded net back out. The round trip is the point: a net that
-            // survives it proves the reader and the writer agree.
+            // Upstream writes out the net EMBEDDED in its binary, and says so when there is
+            // none (5266764b1). rfish embeds none, so this is the whole of that build's answer,
+            // with or without a file name, and no file is written.
             "export_net" => {
-                let name = rest.first().map_or_else(
-                    || self.options.text("EvalFile").to_string(),
-                    |s| (*s).to_string(),
-                );
-                match self.network.as_deref() {
-                    None => {
-                        let _ = writeln!(out, "info string No network is loaded");
-                    }
-                    Some(net) => match net.save(std::path::Path::new(&name)) {
-                        Ok(()) => {
-                            let _ = writeln!(out, "info string Network saved to {name}");
-                        }
-                        Err(e) => {
-                            let _ = writeln!(out, "info string Failed to save {name}: {e}");
-                        }
-                    },
-                }
+                let _ = writeln!(out, "No embedded network to export");
             }
             "help" | "--help" | "license" | "--license" => {
                 let _ = writeln!(out, "{HELP}");
@@ -1336,9 +1321,9 @@ pub(crate) fn run(input: impl BufRead + Send + 'static, output: impl Write) -> b
             // Upstream's `apply_idle` (a14e8ec4d): a command that mutates what a search reads
             // STOPS a running search, bounded or not, and applies once it has ended. Raised
             // here for the same reason `stop` is: the search is running where the command
-            // would be dispatched, so the dispatch cannot reach it.
-            let mutates =
-                matches!(trimmed.split_ascii_whitespace().next(), Some("setoption" | "export_net"));
+            // would be dispatched, so the dispatch cannot reach it. `setoption` is the only
+            // one left; `export_net` stopped mutating anything in 5266764b1.
+            let mutates = trimmed.split_ascii_whitespace().next() == Some("setoption");
             match trimmed {
                 _ if mutates => shared.request_stop(),
                 "stop" => shared.request_stop(),
@@ -1556,6 +1541,18 @@ mod tests {
         let mut out = Vec::new();
         assert!(engine.handle("isready", &mut out));
         assert!(!engine.handle("quit", &mut out));
+    }
+
+    /// Upstream's `export_net` on a build that embeds no net, which rfish is: one line, and
+    /// no file written whether or not a name is given (upstream 5266764b1).
+    #[test]
+    fn export_net_answers_as_a_build_with_no_embedded_net() {
+        let path = std::env::temp_dir().join(format!("rfish-export-{}.nnue", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let named = format!("export_net {}", path.display());
+        let out = drive(&["export_net", &named]);
+        assert_eq!(out, "No embedded network to export\nNo embedded network to export\n");
+        assert!(!path.exists(), "export_net wrote {}", path.display());
     }
 
     /// `eval` is upstream's `Eval::trace`, and it needs the network to say anything.

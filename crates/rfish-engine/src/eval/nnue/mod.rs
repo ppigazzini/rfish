@@ -35,16 +35,14 @@ pub mod layers;
 pub mod transformer;
 
 use std::fs::File;
-use std::io::{BufReader, BufWriter};
+use std::io::BufReader;
 use std::path::{Path, PathBuf};
 
 use crate::board::position::Position;
 use crate::board::types::{Ply, VALUE_ZERO, Value};
 
 pub use common::NetError;
-use common::{
-    HIDDEN_ONE_VAL, L1, L2, L3, LAYER_STACKS, NetReader, NetWriter, VERSION, WEIGHT_SCALE_BITS,
-};
+use common::{HIDDEN_ONE_VAL, L1, L2, L3, LAYER_STACKS, NetReader, VERSION, WEIGHT_SCALE_BITS};
 use features::{K32H3_DIMENSIONS, THREAT_AND_PP_DIMENSIONS};
 use layers::{AffineLayer, clipped_relu, sqr_clipped_relu};
 use transformer::{EvalScratch, FeatureTransformer};
@@ -91,13 +89,6 @@ impl LayerStack {
         Ok(())
     }
 
-    fn write(&self, w: &mut NetWriter<impl std::io::Write>) -> Result<(), NetError> {
-        self.fc_0.write(w)?;
-        self.fc_1.write(w)?;
-        self.fc_2.write(w)?;
-        Ok(())
-    }
-
     /// The positional score for one set of transformed features.
     fn propagate(&self, transformed: &[u8]) -> i32 {
         let mut fc_0_out = [0i32; L2];
@@ -139,8 +130,6 @@ pub struct Network {
     transformer: FeatureTransformer,
     /// The heads the file stores, in file order.
     stacks: Vec<LayerStack>,
-    /// Per key, the key whose head answers it -- the file's own table, kept to write back.
-    fallback: [u16; LAYER_STACKS],
     /// Per key, the index into `stacks` of the head that answers it.
     stack_index: [u16; LAYER_STACKS],
     name: String,
@@ -174,7 +163,7 @@ impl Network {
             return Err(NetError::WrongArchitecture { expected, found: file_hash });
         }
 
-        let (fallback, stack_index, stored) = read_stack_table(&mut r)?;
+        let (_, stack_index, stored) = read_stack_table(&mut r)?;
 
         let mut transformer = FeatureTransformer::new();
         let ft_hash = r.u32()?;
@@ -211,42 +200,7 @@ impl Network {
         let name = path
             .file_name()
             .map_or_else(|| path.display().to_string(), |s| s.to_string_lossy().into_owned());
-        Ok(Network { transformer, stacks, fallback, stack_index, name, description })
-    }
-
-    /// Write this network back out in the format [`Network::load`] reads.
-    ///
-    /// The point is not to produce a new net — it is that a net can be read and written
-    /// without changing, which makes the format code check itself. Every hash is recomputed
-    /// from THIS build's constants rather than copied from the file that was loaded, so a
-    /// saved net asserts the architecture the saving binary actually implements.
-    ///
-    /// # Errors
-    ///
-    /// Returns the I/O error if the file cannot be created or written.
-    pub fn save(&self, path: &Path) -> Result<(), NetError> {
-        let mut w = NetWriter::new(BufWriter::with_capacity(1 << 20, File::create(path)?));
-
-        w.u32(VERSION)?;
-        w.u32(hash::NETWORK)?;
-        let desc = self.description.as_bytes();
-        w.u32(u32::try_from(desc.len()).map_err(|_| NetError::Truncated)?)?;
-        w.write_all(desc)?;
-
-        w.u32(hash::LAYER_STACK_TABLE)?;
-        w.u32(LAYER_STACKS as u32)?;
-        w.u32(self.stacks.len() as u32)?;
-        w.u16s(&self.fallback)?;
-
-        w.u32(hash::FEATURE_TRANSFORMER)?;
-        self.transformer.write(&mut w)?;
-
-        for stack in &self.stacks {
-            w.u32(hash::ARCHITECTURE)?;
-            stack.write(&mut w)?;
-        }
-
-        w.flush()
+        Ok(Network { transformer, stacks, stack_index, name, description })
     }
 
     /// The file name, for the UCI `EvalFile` report.

@@ -33,7 +33,7 @@ use crate::board::position::Position;
 use crate::board::threats::{DirtyPawnPairs, DirtyThreat};
 use crate::board::types::{COLOR_NB, Color, Key, MAX_PLY, Piece, Ply, PosKey, SQUARE_NB, Square};
 
-use super::common::{Aligned, FT_MAX_VAL, L1, NetError, NetReader, NetWriter};
+use super::common::{Aligned, FT_MAX_VAL, L1, NetError, NetReader};
 use super::features::{
     K32H3_BLOCKS, K32H3_DIMENSIONS, KaIndex, THREAT_AND_PP_DIMENSIONS, TpIndex, k32h3_delta,
     pawn_pair_active, pawn_pair_delta, psq_block, threat_active, threat_delta, threat_mirror,
@@ -551,26 +551,6 @@ impl FeatureTransformer {
         // `permute_weights` is skipped on purpose: it exists only so a vector `packus` can
         // read adjacent lanes in order, and the permutation is the identity when no vector
         // path is compiled. rfish has none, so applying it and its inverse would cancel.
-        Ok(())
-    }
-
-    /// Write the transformer back in the form [`FeatureTransformer::read`] expects.
-    ///
-    /// Same order, same encodings, same split points. `permute_weights` is skipped on the
-    /// way out for the same reason it is skipped on the way in: with no vector path
-    /// compiled it is the identity.
-    pub fn write(&self, w: &mut NetWriter<impl std::io::Write>) -> Result<(), NetError> {
-        use super::features::{PP_DIMENSIONS, THREAT_DIMENSIONS};
-        let threat_dims = THREAT_DIMENSIONS as usize;
-        let pp_dims = PP_DIMENSIONS as usize;
-
-        w.i16s(&self.biases)?;
-
-        let (threat_w, pp_w) = self.threat_and_pp_weights.split_at(threat_dims * L1);
-        w.i8s(threat_w)?;
-        w.i8s(&pp_w[..pp_dims * L1])?;
-
-        w.i8s(&self.weights)?;
         Ok(())
     }
 

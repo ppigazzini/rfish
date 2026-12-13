@@ -45,7 +45,7 @@ each asserts.
 
 `fmt` → `clippy` → `unsafe-lint` → `docs-lint` → `lane-coverage` → `zone-check` →
 `fixture-coverage` → `async-check` → `repro-search` → `test` → `perft` → `golden` →
-`golden-audit` → `nnue-check` → `net-roundtrip` → `tb` → `signature`
+`golden-audit` → `nnue-check` → `tb` → `signature`
 
 Cheap and structural first, so a formatting mistake is reported in seconds rather than
 after a two-minute bench. `fmt-fix` is the same gate with the fix applied, and is not one
@@ -72,7 +72,6 @@ described, which is the page whose subject it holds; `this page` means the mecha
 | `tb` | are the WDL and DTZ answers upstream's | what the prober COSTS, and the root RANKING — neither is a probe | `rfish_upstream_check`, and via `parity` | [tablebases.md](tablebases.md) |
 | `upstream-nodes` | does the search agree node-for-node off the bench list | positions no random draw reaches | `rfish_upstream_check` | this page |
 | `fingerprint` | does rfish CALL what upstream calls, as often | what happens between the calls | `rfish_upstream_check` | [performance.md](performance.md) |
-| `net-roundtrip` | do the net reader and writer agree | whether either matches upstream's format — that is `nnue-check` | via `parity` | [engine-eval.md](engine-eval.md) |
 | `async-check` | what an INTERRUPTED search leaves | values: an interrupted search ends wherever the clock got to | via `parity` | [shell.md](shell.md) |
 | `repro-search` | what a COMPLETED search leaves for the next one | whether the node counts are RIGHT; and one thread only | via `parity` | [engine-search.md](engine-search.md) |
 | `zone-check` | does any module name a zone at or above its own | a `use` in a block comment; whether an edge is behind `cfg(test)` | via `parity` | [architecture.md](architecture.md) |

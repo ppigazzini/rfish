@@ -45,23 +45,11 @@ working — so the alternative is a growing argument list, and a declared struct
 makes the set of options the search depends on something a reader can look up instead of
 grep for.
 
-**`export_net` writes the loaded network back out**, and the round trip is the point rather
-than the file: reader and writer are mirrors, so a net that survives the trip proves they
-agree. The shipped net comes back byte-identical, which is the strongest statement
-available that the format code is right — every block, every split point, every hash. The
-hashes are recomputed from the saving build's own constants rather than copied from the file
-that was loaded, so a saved net asserts the architecture the binary actually implements.
-
-`cargo xtask net-roundtrip` is what makes that a fact rather than a sentence, and it runs in
-`parity`. It had to be built: the claim above shipped with the format and **nothing drove the
-writer at all** — `export_net` appeared in no fixture, no test and no gate, so every `write`
-in the NNUE zone was an output path no instrument read. That matters more than it sounds,
-because the writer is not on the eval path: swap two of `FeatureTransformer::write`'s eight
-operations and `cargo xtask signature` still matches the anchor and `cargo xtask nnue-check`
-still matches upstream on every position — measured, not argued — while `export_net` emits a
-net this build cannot read back. **A gate that reads only what the engine CONSUMES cannot see
-a writer drift away from its reader.** That mutant is now a permanent row in
-`negative-control`.
+**`export_net` answers as a build with no embedded net**, which rfish is: `No embedded network
+to export`, with or without a file name, and no file is written. Upstream's command writes out
+the net embedded in its binary and prints that line when there is none (5266764b1). Before
+that commit it re-serialised the loaded net, and rfish had a writer and a `net-roundtrip` gate
+to match. Both went with upstream's writer, since nothing is left for them to check.
 
 ## `bench.rs` — the benchmark
 
@@ -212,10 +200,11 @@ Two things follow from it, and both had to move together:
   one cannot see a `stop` until the search it would stop has already ended. `go infinite`
   followed by `stop` hung forever, and that is the shape every analysis GUI uses. Stdin is
   drained by its own thread; `stop` and `ponderhit` act there, against the shared atomics
-  they were built for, and everything else queues and dispatches in order. `setoption` and
-  `export_net` raise the stop there too before they queue: since upstream a14e8ec4d they end
-  a running search, bounded or not, and apply once it has ended, as upstream's `apply_idle`
-  does. Every other command still waits a bounded search out.
+  they were built for, and everything else queues and dispatches in order. `setoption`
+  raises the stop there too before it queues: since upstream a14e8ec4d it ends a running
+  search, bounded or not, and applies once it has ended, as upstream's `apply_idle` does.
+  Every other command still waits a bounded search out, `export_net` included since
+  5266764b1 took it out of `apply_idle`.
 
   **A `quit` interrupts the search only when the search cannot end by itself.** Upstream
   aborts unconditionally, and this is a deliberate divergence: `go depth 13` followed by

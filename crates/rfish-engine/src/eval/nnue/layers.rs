@@ -23,7 +23,7 @@ use core::simd::Simd;
 use core::simd::cmp::{SimdOrd, SimdPartialEq};
 use core::simd::num::{SimdInt, SimdUint};
 
-use super::common::{Aligned, NetError, NetReader, NetWriter, ceil_to_multiple};
+use super::common::{Aligned, NetError, NetReader, ceil_to_multiple};
 
 /// Inputs whose non-zero test is answered by one vector compare.
 ///
@@ -100,13 +100,6 @@ impl AffineLayer {
         r.i32s(&mut self.biases)?;
         r.i8s(&mut self.weights)?;
         self.rebuild_sparse();
-        Ok(())
-    }
-
-    /// Write this layer back in the form [`AffineLayer::read`] expects.
-    pub fn write(&self, w: &mut NetWriter<impl std::io::Write>) -> Result<(), NetError> {
-        w.i32s(&self.biases)?;
-        w.i8s(&self.weights)?;
         Ok(())
     }
 
