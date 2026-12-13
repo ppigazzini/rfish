@@ -19,8 +19,10 @@
 //!
 //! Golden: `Stockfish/src/history.h`, `Stockfish/src/search.cpp`.
 
+use crate::board::bitboard::Bitboard;
+use crate::board::position::Position;
 use crate::board::types::{
-    COLOR_NB, Color, Key, MinorKey, NonPawnKey, PIECE_NB, PawnKey, Piece, PieceType, Ply,
+    COLOR_NB, Color, Key, MinorKey, Move, NonPawnKey, PIECE_NB, PawnKey, Piece, PieceType, Ply,
     SQUARE_NB, Square,
 };
 
@@ -361,8 +363,47 @@ impl LowPlyHistory {
     }
 }
 
-/// Capture history, indexed by the moving piece, its destination, whether the opponent
-/// attacked that destination before the capture, and what it took.
+/// Where one capture's history lives: the mover, the destination, whether the opponent
+/// attacked it, and what stood on it -- every part read off the board BEFORE the move.
+///
+/// Built by [`CaptureKey::of`] alone, upstream a37ad9c85's `capture_entry`. Before it the
+/// key was spelled out at six sites, two of them on the board AFTER the move, where an
+/// en-passant capture was filed under a captured pawn that move ordering looks up under an
+/// empty square, and a capture-promotion under the promoted piece rather than the pawn --
+/// entries move ordering never reads. Four bytes, so a [`StackEntry`] carries one in the
+/// padding a flag used to take.
+///
+/// [`StackEntry`]: crate::state::StackEntry
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct CaptureKey {
+    pc: Piece,
+    to: Square,
+    attacked: bool,
+    captured: PieceType,
+}
+
+impl CaptureKey {
+    /// The key a stack entry holds before its first capture. Never read: only a capture's
+    /// stat score and its child's prior-capture bonus read a frame's key, and the make
+    /// that precedes either writes it.
+    pub const UNREAD: CaptureKey =
+        CaptureKey { pc: Piece::NONE, to: Square::A1, attacked: false, captured: PieceType::None };
+
+    /// The key of capture `mv` in `pos`, whose opponent attacks `threats`.
+    #[inline(always)]
+    #[must_use]
+    pub fn of(pos: &Position, mv: Move, threats: Bitboard) -> CaptureKey {
+        let to = mv.to();
+        CaptureKey {
+            pc: pos.moved_piece(mv),
+            to,
+            attacked: threats.contains(to),
+            captured: pos.piece_on(to).piece_type(),
+        }
+    }
+}
+
+/// Capture history, indexed by a [`CaptureKey`].
 #[derive(Debug)]
 pub struct CaptureHistory {
     table: Box<[Line<[CaptureSquare; SQUARE_NB]>; PIECE_NB]>,
@@ -384,21 +425,17 @@ impl Default for CaptureHistory {
 impl CaptureHistory {
     #[inline(always)]
     #[must_use]
-    pub fn get(&self, pc: Piece, to: Square, attacked: bool, captured: PieceType) -> i32 {
-        i32::from(self.table[pc.index()][to.index()][usize::from(attacked)][captured.index()])
+    pub fn get(&self, k: CaptureKey) -> i32 {
+        i32::from(
+            self.table[k.pc.index()][k.to.index()][usize::from(k.attacked)][k.captured.index()],
+        )
     }
 
     #[inline(always)]
-    pub fn update(
-        &mut self,
-        pc: Piece,
-        to: Square,
-        attacked: bool,
-        captured: PieceType,
-        bonus: Bonus,
-    ) {
+    pub fn update(&mut self, k: CaptureKey, bonus: Bonus) {
         apply_gravity::<CAPTURE_HISTORY_LIMIT>(
-            &mut self.table[pc.index()][to.index()][usize::from(attacked)][captured.index()],
+            &mut self.table[k.pc.index()][k.to.index()][usize::from(k.attacked)]
+                [k.captured.index()],
             bonus,
         );
     }
@@ -960,15 +997,13 @@ mod tests {
         h.main.update(Color::White, 100, Bonus::new(1000));
         h.clear();
         assert_eq!(h.main.get(Color::White, 100), -5);
-        assert_eq!(
-            h.captures.get(
-                Piece::W_PAWN,
-                Square::make(File::new(0), Rank::new(0)),
-                true,
-                PieceType::Queen
-            ),
-            -731
+        // bxa3, a pawn taking a queen on an attacked square.
+        let pos = Position::from_fen("4k3/8/8/8/8/q7/1P6/4K3 w - - 0 1", false).expect("valid");
+        let bxa3 = Move::new(
+            Square::make(File::new(1), Rank::new(1)),
+            Square::make(File::new(0), Rank::new(2)),
         );
+        assert_eq!(h.captures.get(CaptureKey::of(&pos, bxa3, Bitboard::ALL)), -731);
         assert_eq!(
             h.pawn.get(
                 PawnHistory::row(PawnKey::new(0)),

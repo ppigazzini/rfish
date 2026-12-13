@@ -23,7 +23,7 @@ use crate::board::types::{
     File, MAX_MOVES, Move, MoveType, Piece, PieceType, Ply, Square, VALUE_ZERO, Value, piece_value,
 };
 
-use super::history::{ContKey, Histories, PawnHistory, PawnRow};
+use super::history::{CaptureKey, ContKey, Histories, PawnHistory, PawnRow};
 
 /// The six continuation planes a node reads, one to six plies back.
 ///
@@ -590,9 +590,7 @@ impl MovePicker {
 
     fn score_captures(pos: &Position, h: &Histories, threats: Bitboard, buf: &mut MoveBuf) {
         for sm in buf.iter_mut() {
-            let to = sm.mv.to();
-            let pc = pos.moved_piece(sm.mv);
-            let captured = pos.piece_on(to);
+            let captured = pos.piece_on(sm.mv.to());
             // Most-valuable-victim first, refined by how well this capture has worked
             // before. The victim term dominates, so the history only breaks ties.
             //
@@ -601,7 +599,7 @@ impl MovePicker {
             // destination holds. Upstream scores it as a zero-value victim, and so does
             // this: correcting it to a pawn would be an improvement, and improvements move
             // the node count.
-            sm.score = h.captures.get(pc, to, threats.contains(to), captured.piece_type())
+            sm.score = h.captures.get(CaptureKey::of(pos, sm.mv, threats))
                 + 7 * piece_value(captured).get();
         }
     }

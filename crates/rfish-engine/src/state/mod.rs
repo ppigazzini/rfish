@@ -11,7 +11,7 @@ use std::time::Instant;
 use crate::board::types::{
     Color, GamePly, MAX_PLY, Move, Ply, VALUE_DRAW, VALUE_INFINITE, VALUE_NONE, Value,
 };
-use crate::search::history::{ContKey, CorrKey};
+use crate::search::history::{CaptureKey, ContKey, CorrKey};
 
 /// What the caller asked the search to do.
 ///
@@ -775,15 +775,14 @@ pub struct StackEntry {
     /// left behind, producing a reported line whose moves are not legal from the root. The
     /// buffer itself lives beside the stack, not in it.
     pub pv_valid: bool,
-    /// True when the move made at this ply captured on a square the opponent attacked
-    /// before the capture: the third index of the capture history, read back by this
-    /// ply's stat score and by the child's prior-capture bonus.
+    /// Where the capture made at this ply files its history, taken before the make: read
+    /// back by this ply's stat score and by the child's prior-capture bonus.
     ///
     /// Written before every capture the main moves loop and `ProbCut` make, which are the
-    /// only makes a reader follows. Upstream also writes it in quiescence and clears it on
-    /// a null move; neither value is ever read, because only a main-search node reads its
-    /// parent's, and only after a capture.
-    pub capture_to_attacked: bool,
+    /// only makes a reader follows. Upstream also writes it in quiescence; that value is
+    /// never read, because only a main-search node reads its parent's, and only after a
+    /// capture.
+    pub capture_key: CaptureKey,
 }
 
 impl Default for StackEntry {
@@ -803,7 +802,7 @@ impl Default for StackEntry {
             reduction: 0,
             prior_nmp_fail_high: 0,
             stat_score: 0,
-            capture_to_attacked: false,
+            capture_key: CaptureKey::UNREAD,
             continuation: ContKey::UNREAD,
             continuation_correction: CorrKey::UNREAD,
         }

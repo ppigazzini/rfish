@@ -46,8 +46,8 @@ use crate::state::{
 };
 
 use super::history::{
-    Bonus, CORRECTION_LIMIT, ContKey, CorrKey, Histories, InCheck, LOW_PLY_HISTORY_SIZE,
-    WasCapture, cont_plane_index, corr_plane_index,
+    Bonus, CORRECTION_LIMIT, CaptureKey, ContKey, CorrKey, Histories, InCheck,
+    LOW_PLY_HISTORY_SIZE, WasCapture, cont_plane_index, corr_plane_index,
 };
 use super::movepick::{ContKeys, MoveBuf, MovePicker};
 use super::score::Score;
@@ -834,8 +834,6 @@ impl SearchWorker {
         tt_move: Move,
         threats: Bitboard,
     ) {
-        let moved_piece = self.pos.moved_piece(best_move);
-
         let mut bonus = Bonus::new((133 * depth - 85).min(1379))
             + 378 * i32::from(best_move == tt_move)
             + 38 * self.stack[si.back(1).index()].stat_score / 1024;
@@ -855,14 +853,9 @@ impl SearchWorker {
         bonus = Bonus::new(bonus.get().wrapping_add(scaled as u32 as i32));
 
         if self.pos.is_capture_stage(best_move) {
-            let captured = self.pos.piece_on(best_move.to()).piece_type();
-            self.histories.captures.update(
-                moved_piece,
-                best_move.to(),
-                threats.contains(best_move.to()),
-                captured,
-                bonus * 1423 / 1024,
-            );
+            self.histories
+                .captures
+                .update(CaptureKey::of(&self.pos, best_move, threats), bonus * 1423 / 1024);
         } else {
             self.update_quiet_histories(si, best_move, bonus * 903 / 1024);
 
@@ -894,15 +887,9 @@ impl SearchWorker {
         }
 
         for &mv in captures_searched {
-            let pc = self.pos.moved_piece(mv);
-            let captured = self.pos.piece_on(mv.to()).piece_type();
-            self.histories.captures.update(
-                pc,
-                mv.to(),
-                threats.contains(mv.to()),
-                captured,
-                -((malus * 1380) >> 10),
-            );
+            self.histories
+                .captures
+                .update(CaptureKey::of(&self.pos, mv, threats), -((malus * 1380) >> 10));
         }
     }
 
@@ -2050,8 +2037,8 @@ impl SearchWorker {
                     let capture = self.pos.is_capture_stage(mv);
                     debug_assert!(capture);
                     let gives_check = self.pos.gives_check(mv);
-                    self.stack[si.index()].capture_to_attacked =
-                        mp.threats(&self.pos).contains(mv.to());
+                    self.stack[si.index()].capture_key =
+                        CaptureKey::of(&self.pos, mv, mp.threats(&self.pos));
                     self.do_move(mv, gives_check, capture, si);
 
                     // A quiescence probe first: it is far cheaper than the real search and
@@ -2185,13 +2172,11 @@ impl SearchWorker {
 
                 if capture || gives_check {
                     let captured_piece = self.pos.piece_on(mv.to());
-                    let to_attacked = mp.threats(&self.pos).contains(mv.to());
-                    let capt_hist = self.histories.captures.get(
-                        moved_piece,
-                        mv.to(),
-                        to_attacked,
-                        captured_piece.piece_type(),
-                    );
+                    let capt_hist = self.histories.captures.get(CaptureKey::of(
+                        &self.pos,
+                        mv,
+                        mp.threats(&self.pos),
+                    ));
 
                     if !gives_check && lmr_depth < 8 {
                         let futility_value = self.stack[si.index()].static_eval
@@ -2333,8 +2318,10 @@ impl SearchWorker {
             let node_count = if N::ROOT { self.nodes } else { 0 };
 
             // Step 17. Make the move
-            self.stack[si.index()].capture_to_attacked =
-                capture && mp.threats(&self.pos).contains(mv.to());
+            if capture {
+                self.stack[si.index()].capture_key =
+                    CaptureKey::of(&self.pos, mv, mp.threats(&self.pos));
+            }
             self.do_move(mv, gives_check, capture, si);
             new_depth += extension;
 
@@ -2380,13 +2367,7 @@ impl SearchWorker {
                     // A signed division over the whole sum: the capture history can be negative,
                     // so neither term may be shifted on its own.
                     (973 * piece_value(captured).get()
-                        + 124
-                            * self.histories.captures.get(
-                                moved_piece,
-                                mv.to(),
-                                self.stack[si.index()].capture_to_attacked,
-                                captured.piece_type(),
-                            ))
+                        + 124 * self.histories.captures.get(self.stack[si.index()].capture_key))
                         / 128
                 } else {
                     (2236 * self.histories.main.get(us, mv.raw())
@@ -2657,17 +2638,13 @@ impl SearchWorker {
                     Bonus::new((scaled_bonus * 329) >> 13),
                 );
             }
-        } else if let Some(prev_sq) = prev_sq.square() {
+        } else if prev_sq.square().is_some() {
             debug_assert!(prior_capture, "the arm above takes every quiet prior move");
-            let captured = self.pos.captured_piece();
-            let pc = self.pos.piece_on(prev_sq);
-            self.histories.captures.update(
-                pc,
-                prev_sq,
-                self.stack[si.back(1).index()].capture_to_attacked,
-                captured.piece_type(),
-                Bonus::new(847),
-            );
+            // The key the parent filed before making the capture, so an en-passant capture
+            // or a capture-promotion is credited where move ordering reads it.
+            self.histories
+                .captures
+                .update(self.stack[si.back(1).index()].capture_key, Bonus::new(847));
         }
 
         if N::PV {

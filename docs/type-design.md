@@ -176,6 +176,7 @@ graph LR
   ContKey["ContKey — cont_plane_index"] --> B["continuation planes"]
   CorrKey["CorrKey — corr_plane_index"] --> C["correction planes"]
   PawnRow["PawnRow — PawnHistory::row"] --> D["pawn planes"]
+  CaptureKey["CaptureKey — CaptureKey::of"] --> H["capture history"]
   KaIndex["KaIndex — k32h3_index"] --> E["king-piece weights"]
   TpIndex["TpIndex — threat / pawn_pair"] --> F["threat and pawn-pair weights"]
   TbFile["TbFile — for_board_file"] --> G["Syzygy sub-tables"]
@@ -200,7 +201,7 @@ for the same reason `Value - Value` leaves the score domain, and the four correc
 the counters of one table through accessors that each take only their own key -- the pawn one
 also takes whether a queen is on the board, which picks one of its two counters.
 
-**The absence of crossings is the design.** Seven index types, seven tables, one arrow each,
+**The absence of crossings is the design.** Eight index types, eight tables, one arrow each,
 and each index built by exactly one function. Before the split, five of the seven travelled as
 `usize` and two as `u32`, so any of them reached any table. Two of the pairs genuinely overlap
 in range — the correction plane space is a subrange of the continuation space, and the
