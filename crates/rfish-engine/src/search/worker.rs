@@ -996,6 +996,9 @@ impl SearchWorker {
         self.rank_root_moves();
 
         let mut uci_pv_sent = self.iterative_deepening(tt, sink);
+        if self.id == 0 {
+            self.wait_for_stop_or_ponderhit();
+        }
 
         // A search stopped during a fail high at the root leaves a PV one move long, and a
         // `bestmove` with no ponder move gives a pondering GUI nothing to think about. Look
@@ -1030,10 +1033,12 @@ impl SearchWorker {
     /// Hold `bestmove` back until the GUI sends `stop` or `ponderhit`, under `go infinite` or
     /// `go ponder`.
     ///
-    /// The protocol forbids an early `bestmove` there, and a root with no legal move never
-    /// starts a search for a stop to end. Upstream waits on the main thread only, by
-    /// spinning on the same two flags (8ba621c88). A `ponderhit` clears the ponder flag and
-    /// releases the wait, and the pool raises the stop for the helpers once this returns.
+    /// The protocol forbids an early `bestmove` there, and a search can end without being
+    /// stopped: the depth loop runs out at the deepest ply, which a short forced mate
+    /// reaches at once, and a root with no legal move never starts it. Upstream waits at
+    /// both places, on the main thread only, by spinning on the same two flags; 8ba621c88
+    /// restored the second. A `ponderhit` clears the ponder flag and releases the wait, and
+    /// the pool raises the stop for the helpers once this returns.
     fn wait_for_stop_or_ponderhit(&self) {
         while !self.shared.stopped() && (self.shared.pondering() || self.limits.infinite) {
             std::hint::spin_loop();
