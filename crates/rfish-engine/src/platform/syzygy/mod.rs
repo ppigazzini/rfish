@@ -32,7 +32,7 @@ pub use probe::{ProbeState, Wdl};
 use crate::board::movegen::generate_legal;
 use crate::board::position::Position;
 use crate::board::types::{
-    MAX_PLY, MaterialKey, Move, MoveType, PAWN_VALUE, PieceType, Ply, VALUE_DRAW, VALUE_MATE, Value,
+    MaterialKey, Move, MoveType, PAWN_VALUE, PieceType, Ply, VALUE_DRAW, VALUE_TB, Value,
 };
 use table::{TbTable, TbType};
 
@@ -385,7 +385,7 @@ impl TableRegistry {
             // approaches a real one: reporting a dead draw for a position that is winning
             // but for the fifty-move rule tells the operator the wrong thing.
             let score = if rank >= bound {
-                VALUE_MATE - MAX_PLY as i32 - 1
+                VALUE_TB
             } else if rank > 0 {
                 (3.max(rank - (MAX_DTZ / 2 - 200)) * PAWN_VALUE) / 200
             } else if rank == 0 {
@@ -393,7 +393,7 @@ impl TableRegistry {
             } else if rank > -bound {
                 ((-3i32).min(rank + (MAX_DTZ / 2 - 200)) * PAWN_VALUE) / 200
             } else {
-                -VALUE_MATE + MAX_PLY as i32 + 1
+                -VALUE_TB
             };
 
             out.push(RankedRootMove { mv, rank, score });
@@ -409,13 +409,8 @@ impl TableRegistry {
     #[must_use]
     pub fn root_probe_wdl(&self, pos: &Position, rule50: Rule50) -> Option<Vec<RankedRootMove>> {
         const WDL_TO_RANK: [i32; 5] = [-MAX_DTZ, -MAX_DTZ + 101, 0, MAX_DTZ - 101, MAX_DTZ];
-        const WDL_TO_VALUE: [Value; 5] = [
-            VALUE_MATE.negate().offset(MAX_PLY as i32 + 1),
-            VALUE_DRAW.offset(-2),
-            VALUE_DRAW,
-            VALUE_DRAW.offset(2),
-            VALUE_MATE.offset(-(MAX_PLY as i32) - 1),
-        ];
+        const WDL_TO_VALUE: [Value; 5] =
+            [VALUE_TB.negate(), VALUE_DRAW.offset(-2), VALUE_DRAW, VALUE_DRAW.offset(2), VALUE_TB];
 
         let mut work = pos.clone();
         let mut out = Vec::new();
