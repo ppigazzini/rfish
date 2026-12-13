@@ -1482,10 +1482,27 @@ impl SearchWorker {
             {
                 let best_score = self.root_moves[0].score;
                 self.root_moves.swap(0, i);
+                let rm = &mut self.root_moves[0];
                 // A losing line the handicap promoted past a better one was cut off by that
                 // better one's window: its mate distance is a bound, not an announcement.
-                if is_loss(self.root_moves[0].score) && self.root_moves[0].score < best_score {
-                    self.root_moves[0].inexact_lower = true;
+                // A pick the aborted iteration never reached has no score of its own, so it
+                // shows its previous line instead, when that was such a loss (upstream
+                // ee8891730). Either way the bound is one-sided, so the other side is
+                // cleared: an unsearched move can still carry `inexact_upper`.
+                if rm.score == -VALUE_INFINITE {
+                    if rm.previous_score != -VALUE_INFINITE
+                        && is_loss(rm.previous_score)
+                        && rm.previous_score < best_score
+                    {
+                        rm.score = rm.previous_score;
+                        rm.uci_score = rm.previous_score;
+                        rm.pv.clone_from(&rm.previous_pv);
+                        rm.inexact_lower = true;
+                        rm.inexact_upper = false;
+                    }
+                } else if is_loss(rm.score) && rm.score < best_score {
+                    rm.inexact_lower = true;
+                    rm.inexact_upper = false;
                 }
                 uci_pv_sent = false;
             }
