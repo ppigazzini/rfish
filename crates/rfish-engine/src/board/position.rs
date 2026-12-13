@@ -1055,13 +1055,12 @@ impl Position {
             }
         }
 
-        // The material key hashes counts, not squares: `psq[pc][8 + n]` for the n-th piece
-        // of that kind. Syzygy indexes its tables by this.
+        // The material key hashes counts, not squares; see `zobrist::material`.
         for c in Color::ALL {
             for pt in PieceType::REAL {
                 let pc = Piece::new(c, pt);
                 for n in 0..self.count(c, pt) {
-                    material_key ^= zobrist::psq(pc, Square::new(8 + n as usize));
+                    material_key ^= zobrist::material(pc, n as usize);
                 }
             }
         }
@@ -1555,8 +1554,8 @@ impl Position {
                         self.st.minor_piece_key ^= zobrist::psq(captured, capsq);
                     }
                 }
-                let slot = Square::new(8 + self.piece_count[captured.index()] as usize);
-                self.st.material_key ^= zobrist::psq(captured, slot);
+                self.st.material_key ^=
+                    zobrist::material(captured, self.piece_count[captured.index()] as usize);
                 self.st.rule50 = 0;
                 self.st.rep_window = 0;
             }
@@ -1611,10 +1610,10 @@ impl Position {
                     if matches!(m.promotion_type(), PieceType::Knight | PieceType::Bishop) {
                         self.st.minor_piece_key ^= zobrist::psq(promo, to);
                     }
-                    let promo_slot = Square::new(8 + self.piece_count[promo.index()] as usize - 1);
-                    let pawn_slot = Square::new(8 + self.piece_count[pc.index()] as usize);
-                    self.st.material_key ^= zobrist::psq(promo, promo_slot);
-                    self.st.material_key ^= zobrist::psq(pc, pawn_slot);
+                    self.st.material_key ^=
+                        zobrist::material(promo, self.piece_count[promo.index()] as usize - 1);
+                    self.st.material_key ^=
+                        zobrist::material(pc, self.piece_count[pc.index()] as usize);
                 }
             } else {
                 self.st.non_pawn_key[us.index()] ^= zobrist::psq(pc, from) ^ zobrist::psq(pc, to);

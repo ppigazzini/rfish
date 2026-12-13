@@ -14,7 +14,7 @@
 //! that bit. The pawn, minor-piece and non-pawn keys carry the side the same way when read --
 //! see `CorrectionHistory` -- which is what lets one table serve both colours.
 //!
-//! Golden: `Stockfish/src/position.cpp: generate_keys`.
+//! Golden: `Stockfish/src/zobrist.h: generate_keys`.
 
 use super::types::{CastlingRights, FILE_NB, File, Key, PIECE_NB, Piece, SQUARE_NB, Square};
 
@@ -118,6 +118,17 @@ static TABLES: Tables = build();
 #[must_use]
 pub fn psq(pc: Piece, sq: Square) -> Key {
     TABLES.psq[pc.index()][sq.index()]
+}
+
+/// The material-key component for the `count`-th piece of kind `pc`, counted from 0.
+///
+/// The material key hashes counts, not squares, so it borrows the psq row's slots from
+/// square 8 on: the n-th piece of a kind is `psq[pc][8 + n]` (upstream 702af649a's
+/// `Zobrist::material`). Syzygy indexes its tables by the sum.
+#[inline(always)]
+#[must_use]
+pub fn material(pc: Piece, count: usize) -> Key {
+    psq(pc, Square::new(8 + count))
 }
 
 /// The key for an en-passant target on `file`.
