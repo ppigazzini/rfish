@@ -32,7 +32,7 @@ same idea another way:
 | `StateInfo*` chained through caller stack frames | a `Vec<StateInfo>` the position owns |
 | an unsynchronised 10-byte transposition entry | atomic words, `Relaxed` — the same race, defined |
 | a persistent thread pool holding raw worker pointers | `std::thread::scope`, one lend per search |
-| `mmap` of each Syzygy table | positioned file reads |
+| `mmap` of each Syzygy table | each file read into a `Vec<u8>` on first probe |
 | SIMD intrinsics in the NNUE kernels | `std::simd`, which needs no `unsafe` block — **bit-exact with upstream** |
 
 None of those are workarounds. Each removes a class of bug the C++ has to avoid by
@@ -45,7 +45,8 @@ its own mapping — and the cost is measured rather than assumed. See
 Requires the **dated nightly** pinned in `rust-toolchain.toml`, which `rustup` installs by
 itself — the engine enables one nightly feature, `portable_simd`, and no stable channel
 accepts it. `std::simd` needs no `unsafe` block, so the workspace forbid is untouched. No
-other tooling is needed, and the engine itself has **no crates.io dependencies at all**.
+other tooling is needed to build, `cargo xtask net` downloads with `curl` or `wget`, and the
+engine itself has **no crates.io dependencies at all**.
 
 ```
 cargo xtask build            # build the engine -> target/release/stockfish
@@ -58,8 +59,8 @@ cargo xtask help             # every step
 The binary is named `stockfish`, not `rfish`: every GUI and every test harness invokes a
 UCI engine by that name.
 
-The NNUE network is a runtime input, not embedded and not committed. Run the engine from
-`resources/`, or use `cargo xtask bench`.
+The NNUE network is a runtime input, not embedded and not committed. Run the engine from the
+repository root or from `resources/`, where it finds the net, or use `cargo xtask bench`.
 
 ## Documentation
 
