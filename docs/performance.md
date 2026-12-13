@@ -26,29 +26,32 @@ over-trusted.
 | "it reaches its answer the same way" | `fingerprint` | a callee inlined INTO its caller, and any code the workload never reaches |
 | "both sides searched the same tree" | `signature` | cost — which is what every row above exists for ([tooling-ci.md](tooling-ci.md)) |
 
-Two of the seven take `--syzygy`, and it is not a refinement: the bench list never enters the
-prober, so without the flag a whole zone of the port sits outside every row here.
+Three of the seven take `--syzygy` — `perf-budget`, `budget-ab` and `counters` — and it is not
+a refinement: `bench` never enters the prober, so without the flag a whole zone of the port
+sits outside every row here.
 
 ## Comparability: what must be held equal before a ratio means anything
 
 A ledger entry is a ratio against an upstream build, so it is a statement about the two
-engines only when everything that is not an engine has been held equal. Three things had
-not been, and each moved the answer by more than the code changes the ledger tracks. All
-three are now the job of `cargo xtask pgo`, `oracle` and `perf`.
+engines only when everything that is not an engine has been held equal. Three things must
+be, and each moves the answer by more than the code changes the ledger tracks. All three are
+the job of `cargo xtask pgo`, `oracle` and `perf`.
 
 - **The COMPILER, on both sides.** rfish is compiled by rustc, whose backend is LLVM. An
   oracle built by `g++` measures GCC against LLVM at least as much as it measures upstream
   against rfish — and it is not a small term: rebuilding the same upstream SHA with `clang++`
   instead of `g++` moved its instruction count by double-digit per cent here. `cargo xtask
-  oracle` builds with `clang++`, and refuses to pretend the major version does not matter:
-  match it to the LLVM rustc carries, which `rustc -vV` prints.
+  oracle` builds with `clang++` and keys the build by the compiler's version, so another
+  major is another oracle. Match it to the LLVM rustc carries, which `rustc -vV` prints:
+  `oracle` does not check the pair, and `oracle_counters.py` is what refuses a binary whose
+  LLVM major is not the oracle's.
 - **PROFILE-GUIDED OPTIMISATION, on both sides.** Upstream's own shipped recipe is
   `make profile-build` — PGO on top of LTO — and it is what a player runs and what fishtest
-  measures. rfish had no PGO path at all, so every ledger row compared a profile-guided C++
-  binary against a rustc build that never saw a profile. `cargo xtask pgo` adds the missing
-  half: instrument, train on `bench`, merge, rebuild. Both sides train on the same workload
+  measures. Without a profile on rfish's side, a ledger row compares a profile-guided C++
+  binary against a rustc build that never saw one. `cargo xtask pgo` is that side:
+  instrument, train on `bench`, merge, rebuild. Both sides train on the same workload
   because upstream's `profile-build` trains on its own `bench` too.
-- **The TIER.** Already covered by `--arch`, and `--tier` now names the pair — rfish's
+- **The TIER.** Already covered by `--arch`, and `--tier` names the pair — rfish's
   `-C target-cpu` and upstream's `ARCH=` for the same machine — so one flag moves both sides.
 
 **PGO cannot move the node count**, and `signature` against the PGO binary is what says so.
@@ -73,26 +76,27 @@ and **startup within 1%**.
 
 Five properties, each of which cost a sibling port a wrong verdict before it was fixed:
 
-- **Startup is GATED, not merely subtracted.** It used to be measured, subtracted, printed and
-  then not judged — so the net load and the magic-table build could regress by any amount
-  behind a green exit. They are not small: 1,053,602,750 instructions here against a
-  1,512,297,444 search, **41% of the whole bench**, and the last time the axis was read by hand
-  17% of it was defect. A gate that subtracts a cost is a gate that hides it. The two axes
-  carry **different tolerances on purpose**: startup is paid once per process and the search is
-  paid for minutes, so a tenth of a percent in the loader is invisible to a player and the same
-  tenth in the search is what the search tolerance exists to refuse. Both verdicts are computed
-  and both are printed before either exits, so a run cannot report one axis clean while staying
-  silent about the other. Seen to FAIL by mutation: a startup budget moved to 1,032,000,000
-  gives `startup REGRESSED by 2.0933%, outside 1.0000%`, exit 1, with the search axis still
-  reading +0.0000%. Taken from `../Stockfish refish`'s `d657cfae`, which found the same hole in
-  the same instrument.
+- **Startup is GATED, not merely subtracted.** Measured, subtracted and printed but never
+  judged, the net load and the magic-table build could regress by any amount behind a green
+  exit. They are not small: at the `5062aee51` pin they were 1,053,602,750 instructions against
+  a 1,512,297,444 search, **41% of the whole bench**, and 17% of it was defect when the axis
+  was read by hand; `perf-budget` prints both counts at the tree in front of you. A gate that
+  subtracts a cost is a gate that hides it. The two axes carry **different tolerances on
+  purpose**: startup is paid once per process and the search is paid for minutes, so a tenth of
+  a percent in the loader is invisible to a player and the same tenth in the search is what the
+  search tolerance exists to refuse. Both verdicts are computed and both are printed before
+  either exits, so a run cannot report one axis clean while staying silent about the other.
+  Seen to FAIL by mutation: a startup budget moved to 1,032,000,000 gives `startup REGRESSED by
+  2.0933%, outside 1.0000%`, exit 1, with the search axis still reading +0.0000%. Taken from
+  `../Stockfish refish`'s `d657cfae`, which found the same hole in the same instrument.
 
-- **The tolerance is set by MUTATION, not by feel.** Forcing `Position::adjust_key50` out of
-  line — the per-node class this gate owns — costs **+0.0541%** here with `signature` still
-  green. ../zfish shipped 0.20% and ../mcfish 0.5%; both watched that regression sail
-  through. Measured spread on this box is **ten instructions in 1.7e9 across a from-scratch
-  rebuild**, so 0.005% is ~8000x the noise and ~11x under the mutation. Verified both
-  directions at the shipped value: clean → exit 0 at +0.0000%, mutated → exit 1 at +0.0541%.
+- **The tolerance is set by MUTATION, not by feel.** Forcing the halfmove-clock key mix out of
+  line — the per-node class this gate owns; `Position::adjust_key50` at the `c5aef2bf1` pin it
+  was calibrated at, `PosKey::for_tt` now — cost **+0.0541%** with `signature` still green.
+  ../zfish shipped 0.20% and ../mcfish 0.5%; both watched that regression sail through.
+  Measured spread on this box is **ten instructions in 1.7e9 across a from-scratch rebuild**,
+  so 0.005% is ~8000x the noise and ~11x under the mutation. Verified both directions at the
+  shipped value: clean → exit 0 at +0.0000%, mutated → exit 1 at +0.0541%.
 - **Every row is keyed by an ENUMERATED tier**, and `native` resolves to one before a row is
   ever written — so a row names a build any host of that tier can reproduce. That is what
   removed the hazard ../zfish ff794bfd refused by hand and ../mcfish 7fd108d9 first tried to
@@ -114,9 +118,10 @@ net change or a deliberate perf commit — a budget raised to fit the tree gates
 
 ## The probing axis — `--syzygy`, the workload the bench list cannot reach
 
-**Every position in the bench list has more men than the shipped three-man corpus covers.**
-`TbTable::new`, `do_probe_table` and `decompress_pairs` are therefore absent from every figure
-on this page above this line: a zone of the port with its own decoder, its own index
+**`bench` never enters the prober.** It sets no `SyzygyPath`, so no table is loaded, and the
+one three-man position in its list is a stalemate with no move to probe. `TbTable::new`,
+`do_probe_table` and `pairs::decompress` are therefore absent from every figure on this page
+above this line: a zone of the port with its own decoder, its own index
 arithmetic and its own untrusted parser sat outside every cost gate in the tree. `tb` proves
 the prober's ANSWERS against upstream and says nothing about what they cost.
 
@@ -148,17 +153,16 @@ Three properties it needs to be worth having:
 - **A probing run that loaded no tables is REFUSED**, not reported. It reads as a plausible
   short bench and the prober never runs — the same failure as measuring an engine that fell
   back to the classical evaluation, and it is refused on the same terms.
-- **A run that did not read the CORPUS is refused too**, and that check exists because the
-  first version of this axis needed it: a wrong path left `bench` falling back to its built-in
-  list, with the tables still loaded, and produced a complete and entirely wrong measurement
-  that the tables check could not see. The gate now counts the positions searched against the
-  corpus's own line count.
+- **A run that did not read the CORPUS is refused too**, because a wrong path leaves `bench`
+  falling back to its built-in list, with the tables still loaded, and produces a complete and
+  entirely wrong measurement that the tables check cannot see. The gate counts the positions
+  searched against the corpus's own line count.
 - **The row is keyed `<tier>+syzygy`.** A probing row and a bench row describe one binary
   answering two different questions, and a row that answered one must never be read as an
   answer to the other.
 
 **What it is for, demonstrated rather than argued.** With `#[inline(never)]` on the tablebase
-decoder — behaviour-neutral, and the bench never calls it:
+decoder — behaviour-neutral, and the bench never calls it — at the `5062aee51` pin:
 
 | gate | verdict |
 |---|---|
@@ -167,8 +171,8 @@ decoder — behaviour-neutral, and the bench never calls it:
 | `perf-budget --tier avx2 --syzygy` | **+0.9048%, FAIL, exit 1** |
 
 Two gates green and one red on the same tree is the whole argument for the axis. Taken from
-`../Stockfish refish`, which files the same gap as `T5` and closed it on both halves — the
-instruction axis and the counter axis — which is why `counters` takes the flag as well.
+`../Stockfish refish`, which closed the same gap on both halves — the instruction axis and the
+counter axis — which is why `counters` takes the flag as well.
 
 **The first probing counters run, against upstream at `5062aee51`**, both PGO, 313,744 nodes
 on both sides — the pin it was taken at, which is what a ratio is a fact about:
@@ -187,18 +191,16 @@ on both sides — the pin it was taken at, which is what a ratio is a fact about
 rfish retires a fifth more instructions in this zone and mispredicts **sixty per cent fewer
 branches**, which is the bucket length table in [tablebases.md](tablebases.md) showing
 up on the axis it was expected to: rfish answers a symbol length from a byte per bucket where
-upstream still walks a data-dependent loop. It is the first cache-and-branch reading this
-port has of the tablebase zone, and it is the axis `refish`'s own performance page calls its
-open question.
+upstream still walks a data-dependent loop.
 
-**It also found a hole in this gate.** The oracle's identity proved the upstream half was built at
-the pin and nothing proved rfish's own half was built from the tree in front of you — a PGO
-build is expensive, so it is naturally kept and reused. A stale one searched 316,793 nodes on
-the probing corpus where the tree in front of it and upstream both searched 313,744, and the
-differential
-caught it only because that workload made the divergence visible; on the bench workload it
-would have matched and every ratio would have described code nobody was looking at. `counters`
-now refuses a PGO build older than the newest source file.
+**`counters` refuses a PGO build older than the newest Rust source under `crates/`.** The
+oracle's identity proves the upstream half was built at the pin, and nothing else proves
+rfish's own half was built from the tree in front of you — a PGO build is expensive, so it is
+naturally kept and reused. A stale one searched 316,793 nodes on the probing corpus where the
+tree in front of it and upstream both searched 313,744, and the differential caught it only
+because that workload made the divergence visible; on the bench workload it would have matched
+and every ratio would have described code nobody was looking at. `perf` reads the same
+`target/pgo-use` build and makes no such check.
 
 ## `budget-ab` — the same budget, with no stored golden
 
@@ -218,9 +220,12 @@ this checkout, which would risk the work it was asked to judge — counts both s
 
 Two refusals rather than a number:
 
-- **A clean checkout is refused, at exit 2.** The step compares the WORKING TREE against a
+- **A tree whose Rust does not differ from `--base` is refused, at exit 2** — and `--base`
+  defaults to `HEAD`, so a clean checkout is. The step compares the WORKING TREE against a
   ref, so with nothing changed both sides are one build and the delta is zero by
   construction. A zero that was never in doubt reads exactly like a change that cost nothing.
+  The test is `runner::tracked_rust_diff`, which reads `*.rs`, `Cargo.toml` and `Cargo.lock`
+  alone.
 - **Unequal node counts are refused.** A smaller count is a smaller workload; dividing one by
   the other would report a different search as a cheaper one.
 
@@ -228,7 +233,8 @@ Interleaving is deliberately absent and buys nothing here: callgrind counts inst
 RETIRED and is deterministic, so the two sides do not compete for a thermal state the way
 `perf`'s wall-clock A/B does.
 
-Verified both directions on this box, `--rounds 1` at `avx2`, 172,793 nodes on both sides:
+Verified both directions on this box at the `5062aee51` pin, `--rounds 1` at `avx2`, 172,793
+nodes on both sides:
 
 | | search Ir | |
 |---|---|---|
@@ -285,8 +291,8 @@ both sides — and it is excused from every CI lane for that reason.
 whose effect depends on the move ordering a different opening produces, on a table under
 pressure at a larger `Hash`, or on contention between workers, is outside this axis as much as
 it is outside `bench`. It counts retired instructions and it is not a strength instrument:
-nothing here converts to Elo, and [references.md](references.md) records what sizing an
-Elo run costs instead.
+nothing here converts to Elo, and [idiomatic-rust.md](idiomatic-rust.md) §10 records how to
+size an Elo run instead.
 
 ## `codegen-equiv` — the gate for a "no functional change" claim
 
@@ -300,10 +306,12 @@ before**.
 cargo xtask codegen-equiv --base HEAD~1 --tier avx2
 ```
 
-It builds both sides at `--profile profiling` — release codegen with the symbol table kept —
-disassembles `.text`, and compares symbol by symbol. A genuine rewording reports every symbol
-identical; anything that moved a bound, changed an inlining decision or handed the register
-allocator a different problem names the symbols it moved.
+It builds both sides at `--profile profiling` — release optimisation with the symbol table
+kept, and `panic = "unwind"` where release aborts (`Cargo.toml`), so both sides carry unwind
+paths the shipped binary does not — disassembles `.text`, and compares symbol by symbol. A
+genuine rewording reports every symbol identical; anything that moved a bound, changed an
+inlining decision or handed the register allocator a different problem names the symbols it
+moved.
 
 **It cannot settle a SIGNATURE change, and the reason generalises.** A parameter's type is
 part of a Rust symbol's mangled name, so retyping one renames the function — and this gate
@@ -332,13 +340,13 @@ something before it changes size:
 A small immediate is deliberately NOT collapsed: five hex digits is the floor, because a
 changed constant is exactly the kind of change this gate exists to catch.
 
-Verified both directions at `avx2`, over **1029 symbols**, with the two sides built in
-different directories:
+Verified both directions at `avx2` at the `5062aee51` pin, over **1029 symbols**, with the two
+sides built in different directories:
 
 | | result |
 |---|---|
 | only `crates/xtask` changed | 1029 of 1029 byte-identical, exit 0 |
-| the capture-scoring weight `7` → `8` in `MovePicker` | one symbol named — `MovePicker::init_captures`, 115 → 114 instructions — exit 1 |
+| the capture-scoring weight `7` → `8` in `MovePicker` | one symbol named — `MovePicker::init_captures`, 115 → 114 instructions — exit 1. The weight is in `MovePicker::score_captures` now |
 
 The positive control is the load-bearing one: 1029 symbols matching across two build
 directories is what proves the normalisations have no false positives.
@@ -390,12 +398,14 @@ assert that two compilers inline identically, which is not a fact about this por
 change would.** Two rows named entry points that stopped surviving as symbols, and the weekly
 lane reported both as MISS on 2026-08-10: `do_move_checked` became a one-line wrapper over
 `do_move_recording` when threat recording landed — and the search calls the recording form
-directly — while `eval::evaluate` inlines into `SearchWorker::evaluate`, which is itself
-inlined at three of its six call sites and so counts 35771 against upstream's 62975. Both rows
-now name a callee that survives whole: `do_move_recording` at 163345 and
-`LayerStack::propagate` at 62975, each EXACT. Prefer the callee when a row has to move, and
-re-derive the count before believing a wrapper — a caller symbol can undercount without ever
-reaching zero, and that is the one shape this gate cannot tell from a real divergence.
+directly — while `eval::evaluate` inlines into `SearchWorker::evaluate`, which was itself
+inlined at three of its six call sites and so counted 35771 against upstream's 62975 on that
+run. Both rows name a callee that survives whole, `do_move_recording` and
+`LayerStack::propagate`; the header of `tools/fingerprint_groups.tsv` records every move a row
+has made, and `cargo xtask fingerprint` prints each row's count. Prefer the callee when a row
+has to move, and re-derive the count before believing a wrapper — a caller symbol can
+undercount without ever reaching zero, and that is the one shape this gate cannot tell from a
+real divergence.
 
 A group whose pattern matches nothing on one side is a **MISS and fails**, never a zero — a
 symbol the compiler inlined away would otherwise read as agreement at zero-versus-zero
@@ -437,8 +447,11 @@ tools/upstream/oracle_counters.py --arch x86-64-avx2 --pgo \
 It cannot see a tier or a profile. `--arch` and `--pgo` name the oracle's, and a binary built
 otherwise measures the build.
 
-Both commands also refuse a pair that loaded **different nets**, for the same reason both
-sibling ports added that check: a node count is a property of the net as much as of the
+A pair that loaded **different nets** is refused as well — by `same_net` in `perf`, `counters`,
+`fingerprint` and `upstream-nodes`, and by `oracle_counters.py` — for the reason both sibling
+ports added that check: a node count is a property of the net as much as of the search, so
+nothing measured across the pair would mean anything. The `--spine` pair loads no net on
+either side, and `perf` and `counters` skip the check for it.
 
 ## What each axis can resolve
 
@@ -455,9 +468,10 @@ cargo xtask budget-ab --tier avx2 --base HEAD~1     # the A/A: both columns shou
 
 **Retired instructions are deterministic, across independently built binaries.** The startup
 column is the control that is always there: every run of `budget-ab` and `warm-ab` prints it,
-both sides load the same net, and it reproduces to within **0.0004%** across separately
-compiled binaries in one session. A ratio on the instruction column is therefore a fact about
-the code, and a change too small to move it has not been shown to cost or save anything.
+both sides load the same net, and it reproduced to within **0.0004%** across separately
+compiled binaries in one session at the `229f6339e` pin. A ratio on the instruction column is
+therefore a fact about the code, and a change too small to move it has not been shown to cost
+or save anything.
 
 **Every other column is a hardware counter sampling a shared machine.** Cycles, cache misses
 and branch mispredicts vary between two runs of the SAME binary by more than most refactors
@@ -501,10 +515,11 @@ theirs in the left column for that reason.
 - **The box these numbers came from is NOT quiet, and pairing does not fix that.** A laptop
   part under WSL2, measured in sessions that were also compiling and profiling. The paired
   protocol below removes the order bias and the drift between batches; it cannot remove the
-  variance within a round, and the published spreads — a median of 1.53 over a 1.33..1.65
-  range — are what remains. Quote a time ratio to one significant figure and no further. The
-  instruction axis carries no such caveat: callgrind counts are deterministic, so an Ir ratio
-  here is reproducible to the digit and is the axis any claim under ~10% must be argued on.
+  variance within a round, and the spread `perf` published at the `c5aef2bf1` pin — a median
+  of 1.53 over a 1.33..1.65 range — is what remains. Quote a time ratio to one significant
+  figure and no further. The instruction axis carries no such caveat: callgrind counts are
+  deterministic, so an Ir ratio here is reproducible to the digit and is the axis any claim
+  under ~10% must be argued on.
 - **A batched best-of-N wall-clock reading is thermally void.** Running A five times and then
   B five times measures the order as much as the binaries: the second batch runs on a hotter
   core. Time is only comparable INTERLEAVED, with the order alternating each round and the
@@ -530,9 +545,10 @@ theirs in the left column for that reason.
 
 ## The gates
 
-None of these runs in `parity`, and each is excused there with the reason `lane-coverage`
-prints: a per-machine golden, a working tree to compare against, or an oracle and a PGO build
-that a push lane cannot afford.
+None of these runs in `parity`. `fingerprint` runs in the weekly `rfish upstream check` lane,
+beside the oracle it needs; every other one is excused in `lane-coverage`'s `EXCUSED` table
+(`crates/xtask/src/meta.rs`) with its reason: a per-machine golden, a working tree to compare
+against, or a measurement with no verdict to assert.
 
 | gate | what it proves here | owned by |
 |---|---|---|
