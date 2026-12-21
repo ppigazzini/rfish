@@ -333,10 +333,12 @@ contract:
 9. the same for `go infinite` on a mate in one, whose depth loop runs out in milliseconds:
    the wait comes after the loop, not only at a root with no legal move;
 10. a `stop` piped with the `go infinite` it interrupts, at `MultiPV 218` on Kiwipete, leaves
-    no `info` line whose `pv` is empty, and at least one line carries a move.
+    no `info` line whose `pv` is empty, and at least one line carries a move;
+11. a `stop` on a running `go ponder` yields exactly one legal `bestmove`, after at least one
+    `info` line, and the engine still answers `isready`.
 
-7, 8 and 10 are upstream's own tests (`tests/instrumented.py`, 22586d22a); 9 is the same wait
-one shape over. Like upstream's, 7-9 read for two seconds rather than sending an `isready`:
+7, 8 and 10 are upstream's own tests (`tests/instrumented.py`, 22586d22a) and so is 11
+(64e2b0cea); 9 is the same wait one shape over. Like upstream's, 7-9 read for two seconds rather than sending an `isready`:
 `go` runs on the dispatch thread here, so an `isready` sent during a search is answered only
 once the search ends, where upstream answers it at once.
 

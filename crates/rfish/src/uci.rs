@@ -1500,6 +1500,31 @@ mod tests {
         }
     }
 
+    /// `ucinewgame` empties the transposition table, so the next game's first line reports
+    /// `hashfull 0` (upstream's 64e2b0cea). The goldens strip the field, so it is held here.
+    #[test]
+    fn ucinewgame_empties_the_transposition_table() {
+        let hashfull = |out: &str| -> Vec<u32> {
+            out.lines()
+                .filter_map(|l| {
+                    l.split_once(" hashfull ")?.1.split_whitespace().next()?.parse().ok()
+                })
+                .collect()
+        };
+        let mut engine = Engine::new();
+        let mut drive = |script: &[&str]| {
+            let mut out = Vec::new();
+            for line in script {
+                engine.handle(line, &mut out);
+            }
+            hashfull(&String::from_utf8(out).expect("the engine writes UTF-8"))
+        };
+        let before = drive(&["setoption name Hash value 1", "position startpos", "go depth 8"]);
+        assert!(before.iter().any(|&h| h > 0), "the first game never filled the table: {before:?}");
+        let after = drive(&["ucinewgame", "position startpos", "go depth 1"]);
+        assert_eq!(after.first(), Some(&0), "the new game inherited the table");
+    }
+
     #[test]
     fn go_perft_prints_the_divide_and_the_total() {
         let out = drive(&["position startpos", "go perft 3"]);

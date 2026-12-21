@@ -65,6 +65,8 @@ searchmoves-with-an-unparsable-token	crates/rfish/src/uci.rs	tools/cases/searchm
 # --- options that change what the search or the shell does ---------------------------------
 option-hash	crates/rfish-engine/src/search/tt.rs	tools/cases/search.uci	setoption name Hash value 8
 option-multipv	crates/rfish-engine/src/search/mod.rs	tools/cases/multipv.uci	setoption name MultiPV value 3
+multipv-past-the-legal-moves	crates/rfish-engine/src/search/worker.rs	tools/cases/multipvclamp.uci	setoption name MultiPV value 30
+option-uci-showwdl-turned-back-off	crates/rfish/src/uci.rs	tools/cases/showwdl.uci	setoption name UCI_ShowWDL value false
 option-uci-showwdl	crates/rfish-engine/src/search/score.rs	tools/cases/multipv.uci	setoption name UCI_ShowWDL value true
 option-uci-chess960	crates/rfish-engine/src/board/position.rs	tools/cases/chess960.uci	setoption name UCI_Chess960 value true
 option-uci-chess960-turned-back-off	crates/rfish-engine/src/board/position.rs	tools/cases/chess960.uci	setoption name UCI_Chess960 value false

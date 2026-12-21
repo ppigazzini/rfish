@@ -584,12 +584,43 @@ pub(crate) fn async_check() -> Result<Outcome, String> {
         );
     }
 
+    // 11. A PONDERING search ended by `stop`, not `ponderhit`, answers one legal bestmove
+    //     (upstream's 64e2b0cea). Invariant 1 stops `go infinite` and invariant 3 ends a ponder
+    //     the other way, so nothing stopped one that was running -- which the info line says.
+    let out = drive_async(
+        &engine,
+        &cwd,
+        &["position startpos", "go ponder"],
+        2,
+        &["stop", "isready"],
+        30,
+    )?;
+    let moves: Vec<&str> = out.lines().filter_map(|l| l.strip_prefix("bestmove ")).collect();
+    match moves.as_slice() {
+        [one] => {
+            let played = one.split_whitespace().next().unwrap_or_default();
+            if !legal.iter().any(|m| m == played) {
+                problems.push(format!("stop on a ponder: bestmove {played:?} is not legal"));
+            } else if !out.lines().any(|l| l.starts_with("info depth")) {
+                problems.push("stop on a ponder: no info line, so no ponder ran".to_string());
+            } else if !out.lines().any(|l| l == "readyok") {
+                problems.push("stop on a ponder: no answer to isready afterwards".to_string());
+            } else {
+                println!(
+                    "  \x1b[32mok\x1b[0m a stop ended a running ponder with one legal bestmove ({played})"
+                );
+            }
+        }
+        other => problems
+            .push(format!("stop on a ponder: expected exactly one bestmove, got {}", other.len())),
+    }
+
     for p in &problems {
         eprintln!("  \x1b[31m{p}\x1b[0m");
     }
     println!(
-        "async-check: {} of 10 invariants hold on the interrupted-search path",
-        10 - problems.len()
+        "async-check: {} of 11 invariants hold on the interrupted-search path",
+        11 - problems.len()
     );
     Ok(Outcome::check(problems.is_empty(), format!("{} invariant(s) broken", problems.len())))
 }

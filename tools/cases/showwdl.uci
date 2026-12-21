@@ -1,0 +1,6 @@
+setoption name UCI_ShowWDL value true
+position startpos
+go depth 5
+ucinewgame
+setoption name UCI_ShowWDL value false
+go depth 5
