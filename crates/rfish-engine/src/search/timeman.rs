@@ -247,7 +247,11 @@ impl TimeManagement {
         if movestogo == 0 {
             // x basetime (+ z increment).
             if self.original_time_adjust < 0.0 {
-                self.original_time_adjust = 0.3272 * (time_left as f64).log10() - 0.4141;
+                // In milliseconds, as the constants are. Under `nodestime` `time_left` is a node
+                // count, and its logarithm raised every optimum of the game by
+                // `0.3272 * log10(npmsec)` until upstream a5b0d449b divided it back.
+                self.original_time_adjust =
+                    0.3272 * (time_left as f64 / scale_factor as f64).log10() - 0.4141;
             }
 
             let log_time_in_sec = (scaled_time as f64 / 1000.0).log10();
@@ -671,6 +675,19 @@ mod tests {
         tm.init(&mut l, Color::White, GamePly::new(2), &opts);
         // Half the game's nodes are gone, so the next move plans for less.
         assert!(tm.budget().optimum().get() < first, "spending nodes must shrink the next budget");
+    }
+
+    /// The factor is a function of the clock, so counting that clock in nodes must not move it.
+    #[test]
+    fn nodestime_leaves_the_time_adjust_factor_where_milliseconds_put_it() {
+        let factor = |nodestime| {
+            let mut tm = TimeManagement::default();
+            let opts = SearchOptions { nodestime, ..SearchOptions::default() };
+            let mut l = limits_with_clock(60_000, 100, None);
+            tm.init(&mut l, Color::White, GamePly::new(0), &opts);
+            tm.original_time_adjust
+        };
+        assert!((factor(600) - factor(0)).abs() < 1e-12);
     }
 
     #[test]
