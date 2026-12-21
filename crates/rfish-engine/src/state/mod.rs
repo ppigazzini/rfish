@@ -760,6 +760,10 @@ pub struct StackEntry {
     /// entry and every fail high at this ply adds to it, so a ply that keeps refuting moves
     /// with a pass raises its own null-move threshold.
     pub prior_nmp_fail_high: i32,
+    /// The best static evaluation gain among the reduced moves searched from this node so
+    /// far, or `VALUE_NONE` before the first. The CHILD reads and raises it, on its parent's
+    /// entry, to decide whether its own reduction was a mistake.
+    pub eval_record: Value,
     /// The move being searched at this ply.
     pub current_move: Move,
     /// Which move was excluded by a singular-extension search, or [`Move::NONE`].
@@ -812,6 +816,7 @@ impl Default for StackEntry {
             cutoff_count: 0,
             reduction: 0,
             prior_nmp_fail_high: 0,
+            eval_record: VALUE_NONE,
             stat_score: 0,
             capture_key: CaptureKey::UNREAD,
             continuation: ContKey::UNREAD,

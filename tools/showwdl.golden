@@ -1,15 +1,15 @@
 rfish 0.1.0 by the Stockfish developers (see AUTHORS)
 info string Network replica 1: Local memory.
 info depth 1 seldepth 3 multipv 1 score cp 39 wdl 81 915 4 nodes 22 tbhits 0 pv a2a3 a7a6
-info depth 2 seldepth 3 multipv 1 score cp 90 wdl 402 597 1 nodes 114 tbhits 0 pv e2e4 c7c5
-info depth 3 seldepth 6 multipv 1 score cp 9 wdl 26 961 13 nodes 617 tbhits 0 pv e2e4 d7d5 e4d5 d8d5
-info depth 4 seldepth 5 multipv 1 score cp 40 wdl 83 913 4 nodes 807 tbhits 0 pv b1c3 d7d5
-info depth 5 seldepth 8 multipv 1 score cp 32 wdl 64 931 5 nodes 1109 tbhits 0 pv e2e4 d7d5 e4d5 d8d5
+info depth 2 seldepth 3 multipv 1 score cp 89 wdl 388 611 1 nodes 113 tbhits 0 pv e2e4 c7c5
+info depth 3 seldepth 6 multipv 1 score cp 10 wdl 27 961 12 nodes 606 tbhits 0 pv e2e4 d7d5 e4d5 d8d5
+info depth 4 seldepth 5 multipv 1 score cp 35 wdl 69 926 5 nodes 815 tbhits 0 pv b1c3 d7d5
+info depth 5 seldepth 8 multipv 1 score cp 31 wdl 61 934 5 nodes 932 tbhits 0 pv e2e4 d7d5 e4d5 d8d5
 bestmove e2e4 ponder d7d5
 info string Network replica 1: Local memory.
 info depth 1 seldepth 3 multipv 1 score cp 39 nodes 22 tbhits 0 pv a2a3 a7a6
-info depth 2 seldepth 3 multipv 1 score cp 90 nodes 114 tbhits 0 pv e2e4 c7c5
-info depth 3 seldepth 6 multipv 1 score cp 9 nodes 617 tbhits 0 pv e2e4 d7d5 e4d5 d8d5
-info depth 4 seldepth 5 multipv 1 score cp 40 nodes 807 tbhits 0 pv b1c3 d7d5
-info depth 5 seldepth 8 multipv 1 score cp 32 nodes 1109 tbhits 0 pv e2e4 d7d5 e4d5 d8d5
+info depth 2 seldepth 3 multipv 1 score cp 89 nodes 113 tbhits 0 pv e2e4 c7c5
+info depth 3 seldepth 6 multipv 1 score cp 10 nodes 606 tbhits 0 pv e2e4 d7d5 e4d5 d8d5
+info depth 4 seldepth 5 multipv 1 score cp 35 nodes 815 tbhits 0 pv b1c3 d7d5
+info depth 5 seldepth 8 multipv 1 score cp 31 nodes 932 tbhits 0 pv e2e4 d7d5 e4d5 d8d5
 bestmove e2e4 ponder d7d5

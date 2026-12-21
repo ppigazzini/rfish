@@ -1727,6 +1727,7 @@ impl SearchWorker {
         self.stack[si.index()].stat_score = 0;
         self.stack[si.next().next().index()].cutoff_count = 0;
         self.stack[si.next().index()].prior_nmp_fail_high = 0;
+        self.stack[si.index()].eval_record = VALUE_NONE;
 
         let correction_value = self.correction_value(si);
 
@@ -1825,6 +1826,21 @@ impl SearchWorker {
         }
         if prior_reduction >= 2 && depth >= 2 && static_eval_diff > 166 {
             depth -= 1;
+        }
+        // A reduced move whose evaluation gain beats that of every reduced sibling searched
+        // before it gets one ply back. The moves of a singular search neither set the record
+        // nor are held to it, or they would fill it before the main move loop starts.
+        if prior_reduction >= 1 && !in_check {
+            let parent = &mut self.stack[si.back(1).index()];
+            if !parent.in_check && parent.excluded_move.is_none() {
+                let gain = Value::new(-static_eval_diff);
+                if !is_valid(parent.eval_record) {
+                    parent.eval_record = gain;
+                } else if gain > parent.eval_record {
+                    parent.eval_record = gain;
+                    depth += 1;
+                }
+            }
         }
 
         // Step 6. At non-N::PV nodes a stored score searched deep enough either answers the
