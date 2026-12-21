@@ -353,6 +353,28 @@ impl core::fmt::Debug for SearchWorker {
     }
 }
 
+/// What the tablebases say about one position of a PV being extended.
+#[derive(Debug, Default)]
+struct ExtensionRanking {
+    /// Every legal move with its rank and score, or nothing when `in_tb` is false.
+    moves: Vec<crate::platform::syzygy::RankedRootMove>,
+    /// Whether the tables ranked the position at all.
+    in_tb: bool,
+    /// Whether DTZ did, rather than WDL alone: only then is there a distance to follow.
+    dtz_ranked: bool,
+}
+
+impl ExtensionRanking {
+    fn of(&self, mv: Move) -> Option<&crate::platform::syzygy::RankedRootMove> {
+        self.moves.iter().find(|r| r.mv == mv)
+    }
+
+    /// Whether `mv` ranks with the best move. True of every move when nothing is ranked.
+    fn keeps_the_result(&self, mv: Move) -> bool {
+        !self.in_tb || self.of(mv).map(|r| r.rank) == self.moves.iter().map(|r| r.rank).max()
+    }
+}
+
 impl SearchWorker {
     /// A worker with upstream's starting histories, ready for a `go`.
     #[must_use]
@@ -3366,14 +3388,10 @@ impl SearchWorker {
         // Step 1: walk while the tables still rank each PV move top.
         while ply < pv.len() {
             let pv_move = pv[ply];
-            let Some(ranked) =
-                self.rank_for_extension(&tb, &pos, crate::platform::syzygy::RankDtz::No)
-            else {
-                break;
-            };
-            let Some(best) = ranked.iter().map(|r| r.rank).max() else { break };
-            let Some(this) = ranked.iter().find(|r| r.mv == pv_move).map(|r| r.rank) else { break };
-            if best != this {
+            let ranking = self.rank_for_extension(&tb, &pos, crate::platform::syzygy::RankDtz::No);
+            // A ply the tables do not cover ranks every move alike, so the walk goes on: a PV
+            // can enter the tables several plies down.
+            if !ranking.keeps_the_result(pv_move) {
                 break;
             }
 
@@ -3385,12 +3403,13 @@ impl SearchWorker {
             // same number only because the walk starts at the root. Say which one the
             // predicate wants.
             let from_root = Ply::new(ply as i32);
-            if (rule50 && pos.is_draw(from_root)) || pos.is_repetition(from_root) {
+            let drawn = (rule50 && pos.is_draw(from_root)) || pos.is_repetition(from_root);
+            if ranking.in_tb && drawn {
                 pos.undo_move(pv_move);
                 ply -= 1;
                 break;
             }
-            if timed_out(&start) {
+            if ranking.in_tb && timed_out(&start) {
                 break;
             }
         }
@@ -3405,11 +3424,11 @@ impl SearchWorker {
         // larger than the one this repository ships can tell the two apart.
         //
         // What holds the loop is therefore the same set upstream relies on: the mate test,
-        // the draw test under `Syzygy50MoveRule`, the move-overhead deadline under time
-        // management, and a DTZ that shortens on every step. The last of those is a claim
-        // about FILE DATA — a table that ranks a repetition top loops here, pushing a move
-        // and a state per iteration — and the Syzygy reader one zone over is what refuses
-        // such a file.
+        // the draw test under `Syzygy50MoveRule`, a best move that only draws ending the line
+        // when that rule is off, the move-overhead deadline under time management, and a DTZ
+        // that shortens on every step. The last of those is a claim about FILE DATA — a table
+        // that ranks a repetition top as a WIN loops here, pushing a move and a state per
+        // iteration — and the Syzygy reader one zone over is what refuses such a file.
         while !(rule50 && pos.is_draw(Ply::ROOT)) {
             if timed_out(&start) {
                 break;
@@ -3437,14 +3456,24 @@ impl SearchWorker {
 
             // Ranked by distance this time: the winner wants the shortest win, and the
             // loser the longest defeat, which is the same ordering seen from each side.
-            let Some(ranked) =
-                self.rank_for_extension(&tb, &pos, crate::platform::syzygy::RankDtz::Yes)
-            else {
+            let ranking = self.rank_for_extension(&tb, &pos, crate::platform::syzygy::RankDtz::Yes);
+            if !ranking.in_tb {
                 break;
-            };
-            cand.sort_by_key(|&(m, _)| {
-                core::cmp::Reverse(ranked.iter().find(|r| r.mv == m).map_or(i32::MIN, |r| r.rank))
-            });
+            }
+            cand.sort_by_key(|&(m, _)| core::cmp::Reverse(ranking.of(m).map(|r| r.rank)));
+
+            // If the best move only draws, so does the line. Without DTZ the walk does not
+            // follow it, and without the fifty-move rule nothing would end it (upstream
+            // 5898814ff: the loop never returned, and `stop` could not reach it).
+            let best = ranking.of(cand[0].0).map(|r| r.score);
+            if best == Some(VALUE_DRAW) && (!ranking.dtz_ranked || !rule50) {
+                *v = VALUE_DRAW;
+                break;
+            }
+            // Without DTZ there is no distance to follow to a mate, so stop, not guess.
+            if !ranking.dtz_ranked {
+                break;
+            }
 
             let chosen = cand[0].0;
             pv.push(chosen);
@@ -3453,8 +3482,10 @@ impl SearchWorker {
 
         // Reaching a draw here is exceptional, and only possible when the position was set
         // up with a fifty-move counter the tables cannot rank exactly. The score follows the
-        // line actually found rather than the one the search believed.
-        if pos.is_draw(Ply::ROOT) {
+        // line actually found rather than the one the search believed. With the rule off only
+        // a repetition draws.
+        let drawn = if rule50 { pos.is_draw(Ply::ROOT) } else { pos.is_repetition(Ply::ROOT) };
+        if drawn {
             *v = VALUE_DRAW;
         }
 
@@ -3463,18 +3494,19 @@ impl SearchWorker {
 
     /// Rank every legal move of `pos`, for the PV extension only.
     ///
-    /// Returns `None` unless the DTZ tables answer for the whole position, because a
-    /// partially ranked list would let the extension play a move nothing vouched for.
+    /// Upstream's `rank_root_moves` as its PV walk calls it: DTZ where the tables have it, the
+    /// WDL verdict where they do not, and neither past `SyzygyProbeLimit` or with a castling
+    /// right on the board.
     fn rank_for_extension(
         &self,
         tb: &crate::platform::syzygy::TableRegistry,
         pos: &Position,
         rank_dtz: crate::platform::syzygy::RankDtz,
-    ) -> Option<Vec<crate::platform::syzygy::RankedRootMove>> {
-        if pos.piece_total() > tb.max_cardinality()
+    ) -> ExtensionRanking {
+        if pos.piece_total() > tb.max_cardinality().min(self.tb_probe_limit)
             || pos.can_castle(crate::board::types::CastlingRights::ANY)
         {
-            return None;
+            return ExtensionRanking::default();
         }
         // The OR is upstream's, and it lives inside `rank_root_moves` there -- so it applies
         // to EVERY caller, not just the root ranking. When mate is the only zeroing move,
@@ -3482,15 +3514,18 @@ impl SearchWorker {
         // shorter win from a longer one. Without it the PV walk in step 1 finds every win
         // equally top-ranked, never truncates, and shows the search's line where upstream
         // shows the tables' shortest.
-        tb.root_probe(
-            pos,
-            self.tb_use_rule50,
-            if rank_dtz.wanted() || pos.dtz_is_dtm() {
-                crate::platform::syzygy::RankDtz::Yes
-            } else {
-                crate::platform::syzygy::RankDtz::No
-            },
-        )
+        let rank_dtz = if rank_dtz.wanted() || pos.dtz_is_dtm() {
+            crate::platform::syzygy::RankDtz::Yes
+        } else {
+            crate::platform::syzygy::RankDtz::No
+        };
+        if let Some(moves) = tb.root_probe(pos, self.tb_use_rule50, rank_dtz) {
+            return ExtensionRanking { moves, in_tb: true, dtz_ranked: true };
+        }
+        match tb.root_probe_wdl(pos, self.tb_use_rule50) {
+            Some(moves) => ExtensionRanking { moves, in_tb: true, dtz_ranked: false },
+            None => ExtensionRanking::default(),
+        }
     }
 
     /// Emit one `info` line for the current PV slot.
@@ -3898,6 +3933,42 @@ mod tests {
         w.order_tb_root_lines(1);
         assert_eq!(w.root_moves[0].mv, legal[0]);
         assert_eq!(w.root_moves[1].tb_rank, 900);
+    }
+
+    /// With only WDL tables the PV walk still checks each move the search chose, and stops
+    /// there: with no distance to follow it must not guess a longer line (upstream 5898814ff).
+    #[test]
+    fn a_wdl_only_table_set_checks_the_pv_and_does_not_extend_it() {
+        let tables = concat!(env!("CARGO_MANIFEST_DIR"), "/../../resources/syzygy/KRvK.rtbw");
+        if !std::path::Path::new(tables).is_file() {
+            return;
+        }
+        let dir = std::env::temp_dir().join(format!("rfish-wdl-only-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("a scratch directory");
+        std::fs::copy(tables, dir.join("KRvK.rtbw")).expect("the table copies");
+        let tb = crate::platform::syzygy::TableRegistry::discover(&dir.display().to_string());
+
+        let fen = "8/8/8/2k5/3R4/5K2/8/8 w - - 94 150";
+        let mut w = SearchWorker::new(0, SharedState::new());
+        w.pos = Position::from_fen(fen, false).expect("valid");
+        w.set_tablebases(Some(Arc::new(tb)));
+        w.set_tb_limits(1, 7, crate::platform::syzygy::Rule50::Ignore);
+        let named = |pos: &Position, uci: &str| {
+            let legal = generate_legal(pos);
+            *legal.iter().find(|m| format!("{m:?}") == uci).expect("a legal move")
+        };
+        let rook = named(&w.pos, "d4g4");
+        let mut after = w.pos.clone();
+        after.do_move(rook);
+        let king = named(&after, "c5d5");
+        w.root_moves = vec![RootMove::new(rook)];
+        w.root_moves[0].pv = vec![rook, king];
+
+        let mut v = VALUE_TB;
+        w.syzygy_extend_pv(&mut v, 1);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(w.root_moves[0].pv, [rook, king], "every black reply loses alike");
+        assert_eq!(v, VALUE_TB, "the clock does not draw a won ending with the rule off");
     }
 
     /// The node counter must count MOVES MADE, not nodes entered. Getting this backwards

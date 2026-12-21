@@ -144,8 +144,16 @@ the PV shows the SEARCH's continuation where upstream shows the tables' shortest
 agreeing at depth 1 and 2, where the PVs are too short to truncate, and diverging from depth
 3 on.
 
-`tools/cases/tbpv.uci` pins both, and `cargo xtask golden-audit` adjudicates it against
-upstream rather than against a previous run of rfish.
+**Step 1 checks the PV wherever the tables reach it.** A ply they do not cover ranks every
+move alike and the walk goes on, so a line that enters the tables several plies down is still
+checked from there; and where only WDL is present the verdict alone checks it. Step 2 follows
+moves only where DTZ ranked them, because without a distance there is no mate to walk toward.
+With the rule off a best move that only draws has nothing to end it either: before upstream
+`5898814ff` that walk never returned, and no `stop` could reach it. `tools/cases/tbrule50.uci`
+holds the case.
+
+`tools/cases/tbpv.uci` pins the first two, and `cargo xtask golden-audit` adjudicates it
+against upstream rather than against a previous run of rfish.
 
 **The deadline is half of `Move Overhead`, shared across the whole report.** Every reported
 line is extended, so the budget is divided by `MultiPV`: N lines each granted half the
@@ -165,13 +173,14 @@ until the line mates, and its exits are not the ones they look like:
 | exit | when it is dead |
 |---|---|
 | `while !(rule50 && pos.is_draw(..))` | `Syzygy50MoveRule false` reduces the whole guard to `while true` |
+| the best move only draws | with the rule on and DTZ ranking the moves: that line is walked on, and the clock ends it |
 | `if timed_out(&start)` | `timed_out` is `uses_clock && ...`, so `go infinite` — and `nodestime`, which switches the deadline off outright — makes it constantly false |
-| `rank_for_extension` answers `None` | never on a line the tables keep ranking, which a looping one is |
-| `if legal.is_empty()` — mate | the only one left, and it assumes the tables always rank a move that shortens the win |
+| `rank_for_extension` ranks nothing, or by WDL alone | never on a line the DTZ tables keep ranking, which a looping one is |
+| `if legal.is_empty()` — mate | the only one left on a WON line, and it assumes the tables always rank a move that shortens the win |
 
 That last assumption is about FILE DATA, which is the same class this prober refuses
-everywhere else. A table ranking a repetition top loops here forever, pushing a move and a
-board state per iteration — and a hang is the defect class a UCI host cannot tell from a slow
+everywhere else. A table ranking a repetition top as a win loops here forever, pushing a move
+and a board state per iteration — and a hang is the defect class a UCI host cannot tell from a slow
 engine, arriving with unbounded memory attached, since the PV is a `Vec` here as it is a
 growable vector upstream. Nothing in the loop refuses such a file; the reader in this zone is
 what has to. The 3-man set cannot tell a capped walk from an uncapped one: a won 3-man
@@ -212,20 +221,15 @@ generated order.
 
 **A drawn root move is drawn, whatever the table says.** Both root probes test the position
 the move reaches before reading a table — `root_probe` as `(rule50 && is_draw) ||
-is_repetition`, `root_probe_wdl` as a bare `is_draw` — so a move that draws by repetition or
-by the halfmove clock is ranked and scored as a draw, not on what the table says about the
-material, for a game the rules have already ended.
+is_repetition`, and `root_probe_wdl` the same since upstream `5898814ff` — so a move that
+draws by repetition, or by the halfmove clock while `Syzygy50MoveRule` is on, is ranked and
+scored as a draw, not on what the table says about the material, for a game the rules have
+already ended. Until then the WDL fallback's clock half ignored the option, and with it OFF
+every root move became a draw once the clock crossed 99.
 
-The WDL fallback's test **ignores `Syzygy50MoveRule`**, which is upstream's shape and a
-defect there rather than a choice: with the option OFF — the setting whose whole meaning is
-that the clock does not end the game — every root move becomes a draw once the clock crosses
-99, and the ranking then switches the in-search probe off under a won position. It is
-inherited deliberately, because this port is bit-exact to the pin; `../Stockfish refish`
-reports the same finding against upstream, and the overrun it caused there — the PV walk past
-its array — cannot happen here, where the PV is a `Vec`. No gate can see this: `tb` compares
-WDL and DTZ probe by probe and nothing drives the root RANKING against the oracle, so the
-closest instrument is a unit test, and the fallback is only reachable with WDL-only tables,
-which the shipped 3-man corpus is not.
+No gate drives the root RANKING itself against the oracle — `tb` compares WDL and DTZ probe
+by probe — so the WDL fallback, which only a WDL-only table set reaches, is held by unit
+tests.
 
 Ranking the root also switches the in-search probe **off** for the rest of the move. Every
 move that survives the ranking preserves the result, so re-deriving from a file an answer

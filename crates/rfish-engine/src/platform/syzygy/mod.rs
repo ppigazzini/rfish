@@ -421,15 +421,12 @@ impl TableRegistry {
             // by the halfmove clock was ranked and scored on the table's verdict — a win
             // reported for a game that is already over.
             //
-            // The test ignores `Syzygy50MoveRule`, which is upstream's, and is a defect
-            // there rather than a decision: with the option OFF, the setting whose meaning
-            // is that the clock does not end the game, every root move becomes a draw once
-            // the clock crosses 99 and `rank_root_moves` then stops probing under a won
-            // position. `root_probe` twenty lines above spells the same test as
-            // `(rule50 && is_draw) || is_repetition`. It is inherited deliberately: this
-            // port is bit-exact to the pin, and the overrun it caused upstream — the PV
-            // walk past the array — is already bounded here.
-            let probed = if work.is_draw(Ply::new(1)) {
+            // The clock half asks `Syzygy50MoveRule`, as `root_probe` does; upstream's did not
+            // until 5898814ff. With the option OFF the clock does not end the game, and
+            // without the guard every root move became a draw once it crossed 99.
+            let probed = if (rule50.applies() && work.is_draw(Ply::new(1)))
+                || work.is_repetition(Ply::new(1))
+            {
                 Ok(Wdl::Draw)
             } else {
                 self.probe_wdl(&work).map(Wdl::negate)
@@ -783,6 +780,10 @@ mod tests {
             ranked.iter().all(|m| m.score == VALUE_DRAW),
             "every move from a position the clock has drawn is a draw"
         );
+
+        // With the rule off the clock draws nothing, so the same board is won again.
+        let ranked = r.root_probe_wdl(&drawn, Rule50::Ignore).expect("the tables cover three men");
+        assert!(ranked.iter().any(|m| m.score > VALUE_DRAW), "the clock must not draw it");
     }
 
     /// A position with more pieces than any table covers must report failure rather than a
