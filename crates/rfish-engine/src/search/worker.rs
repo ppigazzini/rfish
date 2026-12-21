@@ -1907,11 +1907,15 @@ impl SearchWorker {
         {
             match v {
                 TbOutcome::Cutoff(value) => return value,
-                TbOutcome::LowerBound(value) => {
+                // A bound that did not cut narrows the window of a PV node only, as upstream's
+                // `if (PvNode)` has it. A zero-window node searches on as if unprobed: raising
+                // its `best_value` changed what the node returned, and so the tree above it.
+                TbOutcome::LowerBound(value) if N::PV => {
                     best_value = value;
                     alpha = alpha.max(best_value);
                 }
-                TbOutcome::UpperBound(value) => max_value = value,
+                TbOutcome::UpperBound(value) if N::PV => max_value = value,
+                TbOutcome::LowerBound(_) | TbOutcome::UpperBound(_) => {}
             }
         }
 
