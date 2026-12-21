@@ -13,12 +13,14 @@ bestmove h1h4 ponder e3d3
 info string Network replica 1: Local memory.
 info depth 0 score cp 0
 bestmove (none)
+info string Found 5 WDL and 5 DTZ tablebase files (up to 3-man).
+info string Found 5 WDL and 5 DTZ tablebase files (up to 3-man).
 info string Network replica 1: Local memory.
-info depth 1 seldepth 5 multipv 1 score cp 1093 nodes 27 tbhits 0 pv a4b5 b8a7
-info depth 2 seldepth 5 multipv 1 score cp 1093 nodes 48 tbhits 0 pv a4b5 b8a7
-info depth 3 seldepth 5 multipv 1 score cp 1494 nodes 131 tbhits 0 pv a4a5 b8a7 a5b5
-info depth 4 seldepth 7 multipv 1 score cp 1399 nodes 175 tbhits 0 pv a4a5 b8c7 a5b5 c7d8
-info depth 5 seldepth 7 multipv 1 score cp 19996 nodes 274 tbhits 9 pv a4a5 b8c7 b7b8q c7b8 a5b6 b8a8 b6c7 a8a7 c7c8 a7b6 c6c7 b6c6 c8b8 c6b6 c7c8q b6b5 c8c3 b5b6 c3c4 b6a5 c4b3 a5a6 b8c7 a6a5 c7c6 a5a6 b3a2
-info depth 6 seldepth 7 multipv 1 score cp 19996 nodes 629 tbhits 24 pv a4a5 b8c7 b7b8q c7b8 a5b6 b8a8 b6c7 a8a7 c7c8 a7b6 c6c7 b6c6 c8b8 c6b6 c7c8q b6b5 c8c3 b5b6 c3c4 b6a5 c4b3 a5a6 b8c7 a6a5 c7c6 a5a6 b3a2
-info depth 7 seldepth 7 multipv 1 score cp 19996 nodes 959 tbhits 36 pv a4a5 b8c7 b7b8q c7b8 a5b6 b8a8 b6c7 a8a7 c7c8 a7b6 c6c7 b6c6 c8b8 c6b6 c7c8q b6b5 c8c3 b5b6 c3c4 b6a5 c4b3 a5a6 b8c7 a6a5 c7c6 a5a6 b3a2
+info depth 1 seldepth 5 multipv 1 score cp 1098 nodes 31 tbhits 0 pv a4b5 b8a7
+info depth 2 seldepth 5 multipv 1 score cp 1098 nodes 52 tbhits 0 pv a4b5 b8a7
+info depth 3 seldepth 5 multipv 1 score cp 1502 nodes 136 tbhits 0 pv a4a5 b8a7 a5b5
+info depth 4 seldepth 7 multipv 1 score cp 1400 nodes 180 tbhits 0 pv a4a5 b8c7 a5b5 c7d8
+info depth 5 seldepth 7 multipv 1 score cp 19996 nodes 279 tbhits 9 pv a4a5 b8c7 b7b8q c7b8 a5b6 b8a8 b6c7 a8a7 c7c8 a7b6 c6c7 b6c6 c8b8 c6b6 c7c8q b6b5 c8c3 b5b6 c3c4 b6a5 c4b3 a5a6 b8c7 a6a5 c7c6 a5a6 b3a2
+info depth 6 seldepth 7 multipv 1 score cp 19996 nodes 618 tbhits 24 pv a4a5 b8c7 b7b8q c7b8 a5b6 b8a8 b6c7 a8a7 c7c8 a7b6 c6c7 b6c6 c8b8 c6b6 c7c8q b6b5 c8c3 b5b6 c3c4 b6a5 c4b3 a5a6 b8c7 a6a5 c7c6 a5a6 b3a2
+info depth 7 seldepth 7 multipv 1 score cp 19996 nodes 948 tbhits 33 pv a4a5 b8c7 b7b8q c7b8 a5b6 b8a8 b6c7 a8a7 c7c8 a7b6 c6c7 b6c6 c8b8 c6b6 c7c8q b6b5 c8c3 b5b6 c3c4 b6a5 c4b3 a5a6 b8c7 a6a5 c7c6 a5a6 b3a2
 bestmove a4a5 ponder b8c7

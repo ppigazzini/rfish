@@ -36,9 +36,10 @@ Two behaviours worth knowing:
   `default` with nothing after it is what several GUIs choke on.
 
 Setting an option is not just recording it: `Hash` reallocates the table, `Threads` resizes
-the pool, `EvalFile` reloads the network, `SyzygyPath` rescans. **An option the engine
-records but never acts on is worse than one it does not declare**, and none are in that
-state: the handshake matches a pristine upstream build name for name and in order, and
+the pool, `EvalFile` reloads the network, `SyzygyPath` rescans — and so do `ucinewgame` and
+`Clear Hash`, which forget the game and then report the tables found again. **An option the
+engine records but never acts on is worse than one it does not declare**, and none are in
+that state: the handshake matches a pristine upstream build name for name and in order, and
 every name on it changes what the engine does.
 
 The values the SEARCH reads travel as one `SearchOptions` block rather than as loose

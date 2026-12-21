@@ -234,7 +234,7 @@ impl Engine {
                 let _ = writeln!(out, "readyok");
             }
             "setoption" => self.cmd_setoption(&rest, out),
-            "ucinewgame" => self.cmd_newgame(),
+            "ucinewgame" => self.cmd_newgame(out),
             "position" => self.cmd_position(&rest, out),
             "go" => self.cmd_go(&rest, out),
             "stop" => self.pool.shared().request_stop(),
@@ -344,7 +344,7 @@ impl Engine {
     fn apply_option(&mut self, name: &str, out: &mut impl Write) {
         match name.to_ascii_lowercase().as_str() {
             "hash" => self.resize_table(self.options.spin("Hash") as usize),
-            "clear hash" => self.pool.clear(&self.tt),
+            "clear hash" => self.cmd_newgame(out),
             "threads" => {
                 self.pool.resize(self.options.spin("Threads") as usize, &self.tt);
                 self.report_thread_allocation(out);
@@ -368,24 +368,7 @@ impl Engine {
             }
             "syzygypath" | "syzygyprobedepth" | "syzygyprobelimit" | "syzygy50moverule" => {
                 if name.eq_ignore_ascii_case("SyzygyPath") {
-                    let path = self.options.text("SyzygyPath");
-                    let reg = TableRegistry::discover(path);
-                    // Reported whenever a PATH was given, found or not. Upstream's
-                    // `Tablebases::init` ends in an unconditional `TBTables.info()`, and only
-                    // an EMPTY path returns before reaching it -- so a path with no tables
-                    // behind it prints `Found 0 WDL and 0 DTZ tablebase files (up to 0-man).`
-                    // Printing only on success left a GUI that had mistyped the path with no
-                    // reply at all, where upstream answers with the count that says why.
-                    if !path.is_empty() {
-                        let (wdl, dtz) = reg.file_counts();
-                        let _ = writeln!(
-                            out,
-                            "info string Found {wdl} WDL and {dtz} DTZ tablebase files (up to \
-                             {}-man).",
-                            reg.max_cardinality()
-                        );
-                    }
-                    self.tablebases = (!reg.is_empty()).then(|| Arc::new(reg));
+                    self.scan_tablebases(out);
                 }
                 self.apply_tb_options();
             }
@@ -507,6 +490,28 @@ impl Engine {
         );
     }
 
+    /// Read what `SyzygyPath` holds, and say what was found.
+    fn scan_tablebases(&mut self, out: &mut impl Write) {
+        let path = self.options.text("SyzygyPath");
+        let reg = TableRegistry::discover(path);
+        // Reported whenever a PATH was given, found or not. Upstream's
+        // `Tablebases::init` ends in an unconditional `TBTables.info()`, and only
+        // an EMPTY path returns before reaching it -- so a path with no tables
+        // behind it prints `Found 0 WDL and 0 DTZ tablebase files (up to 0-man).`
+        // Printing only on success left a GUI that had mistyped the path with no
+        // reply at all, where upstream answers with the count that says why.
+        if !path.is_empty() {
+            let (wdl, dtz) = reg.file_counts();
+            let _ = writeln!(
+                out,
+                "info string Found {wdl} WDL and {dtz} DTZ tablebase files (up to \
+                 {}-man).",
+                reg.max_cardinality()
+            );
+        }
+        self.tablebases = (!reg.is_empty()).then(|| Arc::new(reg));
+    }
+
     /// Report the processor topology and the thread allocation, once at startup.
     ///
     /// Upstream emits these lazily, when the first search forces the thread pool into
@@ -560,7 +565,13 @@ impl Engine {
         self.pool.set_network(&self.network);
     }
 
-    fn cmd_newgame(&mut self) {
+    /// `ucinewgame`, and `Clear Hash`: upstream's `search_clear` answers both.
+    ///
+    /// The tables are read again as well, which drops the files held open and finds the ones
+    /// a GUI has installed since; upstream prints the count each time.
+    fn cmd_newgame(&mut self, out: &mut impl Write) {
+        self.scan_tablebases(out);
+        self.apply_tb_options();
         self.pool.clear(&self.tt);
     }
 
@@ -831,7 +842,7 @@ impl Engine {
 
         // Upstream clears between the warmup and the measurement, so the warmup's table
         // does not answer the first measured search.
-        self.cmd_newgame();
+        self.cmd_newgame(&mut quiet);
 
         let mut tally = SpeedTally::default();
         self.speedtest_pass(&setup.commands, None, "Position", &mut tally);
@@ -894,7 +905,7 @@ impl Engine {
         for cmd in commands {
             let mut tokens = cmd.split_ascii_whitespace();
             match tokens.next() {
-                Some("ucinewgame") => self.cmd_newgame(),
+                Some("ucinewgame") => self.cmd_newgame(&mut std::io::sink()),
                 Some("position") => {
                     // Always `position fen <fen>`, built by `speedtest::setup` itself, so a
                     // FEN that will not parse is a fault in this file rather than input.
@@ -1117,6 +1128,7 @@ impl Engine {
         // the histories carry across positions, and that is part of what the number means.
         self.resize_table(spec.hash_mb);
         self.pool.resize(spec.threads, &self.tt);
+        self.cmd_newgame(out);
 
         let start = Instant::now();
         let mut total_nodes = 0u64;
