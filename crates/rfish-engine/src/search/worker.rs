@@ -2083,12 +2083,11 @@ impl SearchWorker {
                         continue;
                     }
 
-                    let capture = self.pos.is_capture_stage(mv);
-                    debug_assert!(capture);
+                    debug_assert!(self.pos.is_capture_stage(mv));
                     let gives_check = self.pos.gives_check(mv);
                     self.stack[si.index()].capture_key =
                         CaptureKey::of(&self.pos, mv, mp.threats(&self.pos));
-                    self.do_move(mv, gives_check, capture, si);
+                    self.do_move(mv, gives_check, true, si);
 
                     // A quiescence probe first: it is far cheaper than the real search and
                     // rejects most candidates outright.
