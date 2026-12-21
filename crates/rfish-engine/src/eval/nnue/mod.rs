@@ -332,12 +332,12 @@ fn stack_key(pos: &Position) -> usize {
         | usize::from(pos.pieces_of(!us, PieceType::Queen).any());
 
     let pawns = pos.pieces(PieceType::Pawn);
-    let both_halves = (pawns & QUEEN_SIDE).any() && (pawns & !QUEEN_SIDE).any();
-    let layout = if pawns.any() { usize::from(!both_halves) } else { 2 };
+    let layout =
+        usize::from(!(pawns & QUEEN_SIDE).any()) + usize::from(!(pawns & !QUEEN_SIDE).any());
 
     let not_officers = pos.pieces(PieceType::Pawn) | pos.pieces(PieceType::King);
-    let officers = |c: Color| (pos.colored(c) & !not_officers).count();
-    let many = usize::from(officers(Color::White).max(officers(Color::Black)) >= 2);
+    let two_officers = |c: Color| (pos.colored(c) & !not_officers).more_than_one();
+    let many = usize::from(two_officers(Color::White) | two_officers(Color::Black));
 
     ((band * 4 + queens) * 3 + layout) * 2 + many
 }

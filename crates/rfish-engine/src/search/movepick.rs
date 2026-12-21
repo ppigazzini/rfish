@@ -20,7 +20,8 @@ use crate::board::bitboard::Bitboard;
 use crate::board::movegen::{GenType, MoveSink, generate_into};
 use crate::board::position::Position;
 use crate::board::types::{
-    File, MAX_MOVES, Move, MoveType, Piece, PieceType, Ply, Square, VALUE_ZERO, Value, piece_value,
+    File, MAX_MOVES, Move, MoveType, PIECE_NB, PIECE_VALUE, Piece, PieceType, Ply, Square,
+    VALUE_ZERO, Value, piece_value,
 };
 
 use super::history::{CaptureKey, ContKey, Histories, PawnHistory, PawnRow};
@@ -195,6 +196,23 @@ const SORTED_PAST_DEPTH: i32 = (-GOOD_QUIET_THRESHOLD + QUIET_SORT_SLOPE - 1) / 
 fn sorted_past(depth: i32) -> bool {
     depth >= SORTED_PAST_DEPTH
 }
+
+/// `PieceValue` times an ordering weight, so scoring a move is one load and no multiply.
+const fn scaled_piece_values(scale: i32) -> [i32; PIECE_NB] {
+    let mut scaled = [0; PIECE_NB];
+    let mut i = 0;
+    while i < PIECE_NB {
+        scaled[i] = scale * PIECE_VALUE[i].get();
+        i += 1;
+    }
+    scaled
+}
+
+/// What capturing each piece adds to a capture's score.
+const VICTIM_VALUE: [i32; PIECE_NB] = scaled_piece_values(7);
+
+/// What escaping, or walking into, an attack by a lesser piece is worth to a quiet move.
+const THREAT_VALUE: [i32; PIECE_NB] = scaled_piece_values(20);
 
 /// Sort every entry descending — [`partial_insertion_sort`] with a limit nothing can fail.
 ///
@@ -600,7 +618,7 @@ impl MovePicker {
             // this: correcting it to a pawn would be an improvement, and improvements move
             // the node count.
             sm.score = h.captures.get(CaptureKey::of(pos, sm.mv, threats))
-                + 7 * piece_value(captured).get();
+                + VICTIM_VALUE[captured.index()];
         }
     }
 
@@ -659,8 +677,8 @@ impl MovePicker {
             }
 
             let lesser = threat_by_lesser[pt.index()];
-            let v = 20 * (i32::from(lesser.contains(from)) - i32::from(lesser.contains(to)));
-            score += piece_value(Piece::new(us, pt)).get() * v;
+            let delta = i32::from(lesser.contains(from)) - i32::from(lesser.contains(to));
+            score += THREAT_VALUE[Piece::new(us, pt).index()] * delta;
 
             if let Some(row) = low_ply {
                 score += 8 * i32::from(row[mv.raw() as usize]) / (1 + self.ply.get());
