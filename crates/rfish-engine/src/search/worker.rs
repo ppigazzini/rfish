@@ -1522,7 +1522,9 @@ impl SearchWorker {
     /// 4c3a14e8d).
     fn order_tb_root_lines(&mut self, pv_idx: usize) {
         let searched = &self.root_moves[pv_idx];
-        if !searched.is_inexact() {
+        // Only a completed search proves a mate: one a limit stopped can leave the move it
+        // was searching at `-VALUE_INFINITE`, which reads as mated (upstream 666af41fc).
+        if !self.shared.stopped() && !searched.is_inexact() {
             debug_assert!(
                 !((searched.tb_rank >= 0 && is_mated(searched.score))
                     || (searched.tb_rank <= 0 && is_mate(searched.score))),
@@ -3881,6 +3883,18 @@ mod tests {
             mk(2, 800, Value::new(200)),
         ];
         w.root_moves[1].inexact_lower = true;
+        w.order_tb_root_lines(1);
+        assert_eq!(w.root_moves[0].mv, legal[0]);
+        assert_eq!(w.root_moves[1].tb_rank, 900);
+
+        // Nor does a stopped search: a limit can leave the winning move being searched with no
+        // score, and `-VALUE_INFINITE` must not read as a mated-in that contradicts the table.
+        w.shared.request_stop();
+        w.root_moves = vec![
+            mk(0, 1000, Value::new(300)),
+            mk(1, 900, -VALUE_INFINITE),
+            mk(2, 800, Value::new(200)),
+        ];
         w.order_tb_root_lines(1);
         assert_eq!(w.root_moves[0].mv, legal[0]);
         assert_eq!(w.root_moves[1].tb_rank, 900);
