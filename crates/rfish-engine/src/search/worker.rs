@@ -2071,9 +2071,10 @@ impl SearchWorker {
                         self.stack[si.index()].prior_nmp_fail_high += 1;
                         return null_value;
                     }
-                } else if null_value < beta && null_value >= beta - 57 && depth >= 2 {
+                } else if null_value >= beta - 57 && depth >= 2 {
                     // The null move only just failed low, so a real move is likely to hold
-                    // beta: search the rest of the node one ply shallower.
+                    // beta: search the rest of the node one ply shallower. A decisive score
+                    // past beta comes here too, not trusted as a win but as good a sign.
                     depth -= 1;
                 }
             }

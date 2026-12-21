@@ -6,3 +6,6 @@ position fen 6k1/5ppp/8/8/8/8/8/R3K3 w - - 0 1
 go depth 6
 position fen 4k3/8/8/3q4/4P3/8/8/4K3 w - - 0 1
 go depth 6
+ucinewgame
+position fen 7r/rp1bkppp/4p3/3nq3/p6P/1PP1bP2/1K2N1P1/2R5 b - - 2 25 moves g7g6 b2a2
+go depth 11

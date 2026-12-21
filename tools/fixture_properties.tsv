@@ -51,6 +51,7 @@ bench-eval-mode	crates/rfish/src/bench.rs	tools/cases/benchmodes.uci	current eva
 # --- `go` limits, including the ones that must not overflow or run away --------------------
 go-perft	crates/rfish-engine/src/board/movegen.rs	tools/cases/perft.uci	go perft 3
 go-depth	crates/rfish-engine/src/search/mod.rs	tools/cases/golimits.uci	go depth 1
+null-move-decisive-past-beta	crates/rfish-engine/src/search/worker.rs	tools/cases/search.uci	7r/rp1bkppp/4p3/3nq3/p6P/1PP1bP2/1K2N1P1/2R5 b - - 2 25 moves g7g6 b2a2
 go-nodes	crates/rfish-engine/src/search/mod.rs	tools/cases/search.uci	go nodes 20000
 go-nodes-at-u64-max	crates/rfish/src/uci.rs	tools/cases/golimits.uci	go nodes 18446744073709551615
 go-movestogo-negative	crates/rfish-engine/src/search/timeman.rs	tools/cases/golimits.uci	go movestogo -5
