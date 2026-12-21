@@ -2029,7 +2029,7 @@ impl SearchWorker {
 
             // Step 11. Internal iterative reductions. A node with no transposition move has
             // no ordering to work with, so the depth mostly buys a badly ordered tree.
-            if !self.stack[si.index()].follow_pv && !all_node && depth >= 6 && tt_move.is_none() {
+            if !all_node && depth >= 6 && tt_move.is_none() {
                 depth -= 1;
             }
 
