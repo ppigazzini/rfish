@@ -133,7 +133,6 @@ pub struct Network {
     /// Per key, the index into `stacks` of the head that answers it.
     stack_index: [u16; LAYER_STACKS],
     name: String,
-    description: String,
 }
 
 impl Network {
@@ -154,9 +153,8 @@ impl Network {
         if desc_len > 1 << 16 {
             return Err(NetError::Truncated);
         }
-        let mut desc = vec![0u8; desc_len];
-        r.read_exact(&mut desc)?;
-        let description = String::from_utf8_lossy(&desc).into_owned();
+        // The trainer's free text. Nothing reads it, so it is stepped over, not kept.
+        r.skip(desc_len)?;
 
         let expected = hash::NETWORK;
         if file_hash != expected {
@@ -200,7 +198,7 @@ impl Network {
         let name = path
             .file_name()
             .map_or_else(|| path.display().to_string(), |s| s.to_string_lossy().into_owned());
-        Ok(Network { transformer, stacks, stack_index, name, description })
+        Ok(Network { transformer, stacks, stack_index, name })
     }
 
     /// The file name, for the UCI `EvalFile` report.
@@ -227,12 +225,6 @@ impl Network {
             L2,
             L3
         )
-    }
-
-    /// The free-text architecture description the trainer wrote.
-    #[must_use]
-    pub fn description(&self) -> &str {
-        &self.description
     }
 
     /// Evaluate `pos`: the raw network output, which `eval` prints as internal units.

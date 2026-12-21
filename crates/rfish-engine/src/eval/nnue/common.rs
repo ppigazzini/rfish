@@ -203,6 +203,12 @@ impl<R: Read> NetReader<R> {
         self.inner.read_exact(buf).map_err(|_| NetError::Truncated)
     }
 
+    /// Step over exactly `n` bytes, or fail as [`NetReader::read_exact`] does.
+    pub fn skip(&mut self, n: usize) -> Result<(), NetError> {
+        let skipped = io::copy(&mut (&mut self.inner).take(n as u64), &mut io::sink())?;
+        if skipped == n as u64 { Ok(()) } else { Err(NetError::Truncated) }
+    }
+
     /// One little-endian `u32`.
     pub fn u32(&mut self) -> Result<u32, NetError> {
         let mut b = [0u8; 4];
@@ -316,6 +322,18 @@ mod tests {
         let mut v = [0i8; 2];
         r.i8s(&mut v).expect("i8");
         assert_eq!(v, [-1, 127]);
+    }
+
+    #[test]
+    fn a_skip_lands_on_the_next_field_and_refuses_a_short_file() {
+        let bytes = [9u8, 9, 9, 7, 0, 0, 0];
+        let mut r = NetReader::new(bytes.as_slice());
+        r.skip(3).expect("the file is long enough");
+        assert_eq!(r.u32().expect("reads"), 7);
+        assert!(r.at_end());
+
+        let mut r = NetReader::new(bytes.as_slice());
+        assert!(matches!(r.skip(8), Err(NetError::Truncated)));
     }
 
     #[test]
