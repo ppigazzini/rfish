@@ -1201,18 +1201,16 @@ impl SearchWorker {
 
             for pv_idx in 0..self.multi_pv {
                 self.pv_index = pv_idx;
-                if pv_idx == self.pv_last {
-                    // Root moves the tablebases rank equally form one block; `MultiPV`
-                    // reports across a block rather than through it, because the tables
-                    // have already decided that those moves are interchangeable.
+                // The group of root moves searched together: all of them, or, with the root in
+                // the tablebases, every win, every loss, or the draws of one rank.
+                if !self.root_in_tb {
+                    self.pv_last = self.root_moves.len();
+                } else if pv_idx == self.pv_last {
                     pv_first = self.pv_last;
                     self.pv_last += 1;
-                    while self.pv_last < self.root_moves.len() {
-                        if self.root_moves[self.pv_last].tb_rank
-                            != self.root_moves[pv_first].tb_rank
-                        {
-                            break;
-                        }
+                    while self.pv_last < self.root_moves.len()
+                        && self.root_moves[self.pv_last].same_tb_group(&self.root_moves[pv_first])
+                    {
                         self.pv_last += 1;
                     }
                 }
@@ -1303,12 +1301,13 @@ impl SearchWorker {
                     self.repair_aborted_multipv_line(pv_idx);
                 }
 
-                if self.multi_pv > 1 {
-                    if self.root_in_tb {
-                        self.order_tb_root_lines(pv_idx);
-                    } else {
-                        self.root_moves[pv_first..=pv_idx].sort();
-                    }
+                // The lines searched so far in this group, stably.
+                self.root_moves[pv_first..=pv_idx].sort();
+                if self.root_in_tb
+                    && is_decisive(self.root_moves[0].tb_score)
+                    && (pv_idx + 1 == self.multi_pv || self.shared.stopped())
+                {
+                    self.promote_best_tb_move(pv_idx);
                 }
 
                 if main_thread
@@ -1529,33 +1528,50 @@ impl SearchWorker {
         uci_pv_sent
     }
 
-    /// Order the `MultiPV` lines searched so far when the root is in the tablebases.
+    /// Put the best-ranked move first when the root is a tablebase win or loss, unless the
+    /// search has PROVEN a mate for the move that is there.
     ///
-    /// The tablebase rank may order the root by DTZ -- after a repetition for a win, and for
-    /// a loss with drawing chances -- so mate scores can come out of order across lines. Once
-    /// the search has PROVEN a mate for line `pv_idx`, its rank is lifted to the best line's;
-    /// once it has proven a mated-in, lowered to the worst of the `MultiPV` lines'. Then
-    /// every line so far is sorted by rank first and score second, stably (upstream
-    /// 4c3a14e8d).
-    fn order_tb_root_lines(&mut self, pv_idx: usize) {
-        let searched = &self.root_moves[pv_idx];
-        // Only a completed search proves a mate: one a limit stopped can leave the move it
-        // was searching at `-VALUE_INFINITE`, which reads as mated (upstream 666af41fc).
-        if !self.shared.stopped() && !searched.is_inexact() {
-            debug_assert!(
-                !((searched.tb_rank >= 0 && is_mated(searched.score))
-                    || (searched.tb_rank <= 0 && is_mate(searched.score))),
-                "a proven mate contradicts the tablebase verdict"
-            );
-            if searched.tb_rank > 0 && is_mate(searched.score) {
-                self.root_moves[pv_idx].tb_rank = searched.tb_rank.max(self.root_moves[0].tb_rank);
-            } else if searched.tb_rank < 0 && is_mated(searched.score) {
-                let worst = self.root_moves[..self.multi_pv].iter().map(|rm| rm.tb_rank).min();
-                self.root_moves[pv_idx].tb_rank =
-                    searched.tb_rank.min(worst.unwrap_or(searched.tb_rank));
-            }
+    /// All the wins are searched together, and all the losses, so the search is free to find
+    /// the shortest mate among them. Without one its scores say nothing the tables have not:
+    /// the move that converts, or that holds out longest, is the one DTZ ranks first
+    /// (upstream d3d967756).
+    fn promote_best_tb_move(&mut self, pv_idx: usize) {
+        let first = &self.root_moves[0];
+        // Mated on the only line of a stopped search is no proof: the moves it never reached
+        // could still hold out longer.
+        let proven = is_mate(first.score)
+            || (is_mated(first.score) && (pv_idx > 0 || !self.shared.stopped()));
+        if !first.is_inexact() && proven {
+            return;
         }
-        self.root_moves[..=pv_idx].sort_by(|a, b| b.tb_rank.cmp(&a.tb_rank).then_with(|| a.cmp(b)));
+
+        let mut last =
+            self.root_moves.iter().skip(1).take_while(|rm| rm.same_tb_group(first)).count() + 1;
+        // A proven mated-in is never promoted on its rank.
+        if first.tb_score < 0
+            && let Some(i) = (1..last.min(pv_idx + 1))
+                .find(|&i| is_mated(self.root_moves[i].score) && self.root_moves[i].is_exact_loss())
+        {
+            last = i;
+        }
+
+        // The FIRST of the best-ranked moves, as `std::max_element` answers; `max_by_key`
+        // answers the last.
+        let group = &self.root_moves[..last];
+        let best_rank = group.iter().map(|rm| rm.tb_rank).max();
+        let best = group.iter().position(|rm| Some(rm.tb_rank) == best_rank).unwrap_or(0);
+        if group[best].tb_rank == group[0].tb_rank {
+            return;
+        }
+        self.root_moves[..=best].rotate_right(1);
+
+        // The promoted move may be unsearched, or searched only in part.
+        let rm = &mut self.root_moves[0];
+        if rm.score == -VALUE_INFINITE || is_mated(rm.score) {
+            rm.score = rm.tb_score;
+            rm.uci_score = rm.tb_score;
+            rm.unset_inexact();
+        }
     }
 
     /// Keep an aborted `MultiPV` line from overtaking the one above it.
@@ -3872,66 +3888,65 @@ mod tests {
         assert_eq!(format!("{:?}", r.best_move), "f6a6");
     }
 
-    /// Upstream 4c3a14e8d: under a tablebase root, a `MultiPV` line that has PROVEN a mate
-    /// rises to the best line's rank and one that has proven a mated-in falls to the worst
-    /// `MultiPV` line's; the lines so far then sort by rank, then score. No gate reaches this
-    /// -- the bench has no tablebase root and the fixtures carry the 3-man set -- so the
-    /// arithmetic is pinned here.
+    /// The move played from a tablebase win or loss: a proven mate wherever the search found
+    /// it, and otherwise the best rank. The bench has no tablebase root, and the fixtures
+    /// reach few of these orders, so each is stated here.
     #[test]
-    fn tablebase_multipv_lines_are_ordered_by_proven_mates() {
+    fn a_tablebase_root_plays_a_proven_mate_or_the_best_rank() {
         let legal = generate_legal(&Position::from_fen(START_FEN, false).expect("valid"));
         let mk = |i: usize, rank: i32, score: Value| {
             let mut rm = RootMove::new(legal[i]);
             rm.tb_rank = rank;
+            rm.tb_score = if rank > 0 { VALUE_TB } else { -VALUE_TB };
             rm.score = score;
             rm
         };
         let mut w = SearchWorker::new(0, SharedState::new());
-        w.multi_pv = 3;
+        let mut order = |moves: Vec<RootMove>, pv_idx: usize| {
+            w.root_moves = moves;
+            w.promote_best_tb_move(pv_idx);
+            w.root_moves.iter().map(|rm| (rm.tb_rank, rm.score)).collect::<Vec<_>>()
+        };
+        let (mate, mated) = (mate_in(Ply::new(5)), mated_in(Ply::new(6)));
+        let (won, lost) = (Value::new(300), Value::new(-300));
 
-        // A win ranked by DTZ: the best-ranked line has proven nothing, the second a mate.
-        w.root_moves = vec![
-            mk(0, 1000, Value::new(300)),
-            mk(1, 900, mate_in(Ply::new(5))),
-            mk(2, 800, Value::new(200)),
-        ];
-        w.order_tb_root_lines(1);
-        assert_eq!(w.root_moves[0].mv, legal[1], "the mate shares the best rank and outscores it");
-        assert_eq!(w.root_moves[0].tb_rank, 1000);
-        assert_eq!(w.root_moves[1].mv, legal[0]);
+        // A proven mate stays first; one that is only a bound does not.
+        assert_eq!(order(vec![mk(0, 900, mate), mk(1, 1000, won)], 0)[0], (900, mate));
+        let mut bound = mk(0, 900, mate);
+        bound.inexact_lower = true;
+        assert_eq!(order(vec![bound, mk(1, 1000, won)], 0)[0], (1000, won));
 
-        // A loss: a proven mated-in falls to the worst rank among the `MultiPV` lines.
-        w.root_moves = vec![
-            mk(0, -100, Value::new(-300)),
-            mk(1, -200, mated_in(Ply::new(6))),
-            mk(2, -300, Value::new(-400)),
-        ];
-        w.order_tb_root_lines(1);
-        assert_eq!(w.root_moves[1].mv, legal[1]);
-        assert_eq!(w.root_moves[1].tb_rank, -300);
+        // No mate: the FIRST of the best-ranked moves comes to the front and the rest keep
+        // their order. One the search never scored takes the table's score.
+        let moves = vec![mk(0, 900, won), mk(1, 800, won), mk(2, 1000, -VALUE_INFINITE)];
+        assert_eq!(order(moves, 0), [(1000, VALUE_TB), (900, won), (800, won)]);
+        let tied = vec![mk(0, 900, won), mk(1, 1000, mate), mk(2, 1000, won)];
+        assert_eq!(order(tied, 0)[0], (1000, mate));
 
-        // A one-sided score proves nothing, so its rank stays and so does the order.
-        w.root_moves = vec![
-            mk(0, 1000, Value::new(300)),
-            mk(1, 900, mate_in(Ply::new(5))),
-            mk(2, 800, Value::new(200)),
-        ];
-        w.root_moves[1].inexact_lower = true;
-        w.order_tb_root_lines(1);
-        assert_eq!(w.root_moves[0].mv, legal[0]);
-        assert_eq!(w.root_moves[1].tb_rank, 900);
+        // A loss: no line past a proven mated-in is promoted over it.
+        let moves = vec![mk(0, -900, lost), mk(1, -800, lost), mk(2, -700, mated)];
+        assert_eq!(order(moves, 2)[0], (-800, lost));
 
-        // Nor does a stopped search: a limit can leave the winning move being searched with no
-        // score, and `-VALUE_INFINITE` must not read as a mated-in that contradicts the table.
+        // Another group is never reached into.
+        assert_eq!(order(vec![mk(0, 900, won), mk(1, -100, lost)], 0)[0], (900, won));
+    }
+
+    /// A stopped search proves nothing on its first line, so its mated-in gives way.
+    #[test]
+    fn a_mated_in_from_a_stopped_search_does_not_hold_the_first_line() {
+        let legal = generate_legal(&Position::from_fen(START_FEN, false).expect("valid"));
+        let mut w = SearchWorker::new(0, SharedState::new());
+        w.root_moves = legal.iter().take(2).map(|&m| RootMove::new(m)).collect();
+        for (rm, rank) in w.root_moves.iter_mut().zip([-900, -800]) {
+            (rm.tb_rank, rm.tb_score) = (rank, -VALUE_TB);
+        }
+        w.root_moves[0].score = mated_in(Ply::new(6));
+        w.promote_best_tb_move(0);
+        assert_eq!(w.root_moves[0].mv, legal[0], "a completed search has proven it");
         w.shared.request_stop();
-        w.root_moves = vec![
-            mk(0, 1000, Value::new(300)),
-            mk(1, 900, -VALUE_INFINITE),
-            mk(2, 800, Value::new(200)),
-        ];
-        w.order_tb_root_lines(1);
-        assert_eq!(w.root_moves[0].mv, legal[0]);
-        assert_eq!(w.root_moves[1].tb_rank, 900);
+        w.promote_best_tb_move(0);
+        assert_eq!(w.root_moves[0].mv, legal[1]);
+        assert_eq!(w.root_moves[0].score, -VALUE_TB);
     }
 
     /// A helper that `Threads` adds probes under the options already set, not the defaults.

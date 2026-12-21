@@ -301,6 +301,14 @@ impl RootMove {
             && self.score != -VALUE_INFINITE
             && crate::board::types::is_loss(self.score)
     }
+
+    /// True when the root search takes this move and `other` together under a tablebase root:
+    /// all the wins, all the losses, and the draws of one rank (upstream d3d967756).
+    #[must_use]
+    pub fn same_tb_group(&self, other: &RootMove) -> bool {
+        self.tb_rank == other.tb_rank
+            || (crate::board::types::is_decisive(self.tb_score) && self.tb_score == other.tb_score)
+    }
 }
 
 /// Root moves sort by score, best first — the order `MultiPV` reports them in.

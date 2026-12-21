@@ -7,3 +7,6 @@ ucinewgame
 setoption name Clear Hash
 position fen 1k6/1P6/2P5/8/K7/8/8/8 w - - 0 100
 go depth 7
+setoption name MultiPV value 4
+position fen 8/4k3/8/8/1R6/8/8/4K3 b - - 0 100
+go depth 9

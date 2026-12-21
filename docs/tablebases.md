@@ -219,6 +219,13 @@ which is the case where mate is the only zeroing move and DTZ IS distance to mat
 moves are then sorted stably by rank, so moves the tables cannot separate keep their
 generated order.
 
+**The root search takes all the wins together, and all the losses; only draws split by rank**
+(`RootMove::same_tb_group`). A rank can be pure DTZ, after a repetition for one, and searching
+only the best DTZ rank hides a shorter mate that starts with another move. Free to look
+everywhere, the search may also end on a move that wins slower than the tables can, so
+`promote_best_tb_move` puts the best rank first again unless the first move's mate is PROVEN.
+`tools/cases/tbpv.uci` and `tools/cases/tbrule50.uci` hold a won and a lost root.
+
 **A drawn root move is drawn, whatever the table says.** Both root probes test the position
 the move reaches before reading a table — `root_probe` as `(rule50 && is_draw) ||
 is_repetition`, and `root_probe_wdl` the same since upstream `5898814ff` — so a move that
