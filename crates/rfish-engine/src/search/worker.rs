@@ -1776,10 +1776,19 @@ impl SearchWorker {
             );
         }
 
-        let mut improving =
-            self.stack[si.index()].static_eval > self.stack[si.back(2).index()].static_eval;
-        let opponent_worsening =
-            self.stack[si.index()].static_eval > -self.stack[si.back(1).index()].static_eval;
+        // What the last move changed in the evaluation, both sides' views summed. A check at or
+        // near the root leaves `VALUE_NONE` in one of the two frames, and a sum over that is a
+        // number near 64000 rather than a difference, so it counts as no change (upstream
+        // db13f9631).
+        let static_eval = self.stack[si.index()].static_eval;
+        let prev_static_eval = self.stack[si.back(1).index()].static_eval;
+        let static_eval_diff = if is_valid(prev_static_eval) && is_valid(static_eval) {
+            prev_static_eval.get() + static_eval.get()
+        } else {
+            0
+        };
+        let mut improving = static_eval > self.stack[si.back(2).index()].static_eval;
+        let opponent_worsening = static_eval_diff > 0;
 
         // Hindsight adjustment. The parent reduced this node on an expectation the static
         // evaluation has now contradicted, so the reduction is partly undone — or, when the
@@ -1787,12 +1796,7 @@ impl SearchWorker {
         if prior_reduction >= 3 && !opponent_worsening {
             depth += 1;
         }
-        if prior_reduction >= 2
-            && depth >= 2
-            && self.stack[si.index()].static_eval.get()
-                + self.stack[si.back(1).index()].static_eval.get()
-                > 166
-        {
+        if prior_reduction >= 2 && depth >= 2 && static_eval_diff > 166 {
             depth -= 1;
         }
 
@@ -1902,10 +1906,7 @@ impl SearchWorker {
                 && !self.stack[si.back(1).index()].in_check
                 && !prior_capture
             {
-                let eval_diff = (-(self.stack[si.back(1).index()].static_eval.get()
-                    + self.stack[si.index()].static_eval.get()))
-                .clamp(-191, 177)
-                    + 60;
+                let eval_diff = (-static_eval_diff).clamp(-191, 177) + 60;
                 let prev_move = self.stack[si.back(1).index()].current_move;
                 self.histories.main.update(!us, prev_move.raw(), Bonus::new(eval_diff * 10));
                 if let Some(prev_sq) = prev_sq.square()
