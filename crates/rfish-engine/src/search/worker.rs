@@ -2572,19 +2572,19 @@ impl SearchWorker {
                         self.stack[si.next().index()].pv = child;
                     }
 
-                    if value >= beta {
+                    if value < beta {
+                        // One improvement found is evidence the rest are unlikely to beat it,
+                        // so the remaining moves are searched shallower. Bounded away from the
+                        // frontier, where losing three plies would drop into quiescence.
+                        if depth > 3 && depth < 12 && !is_decisive(value) {
+                            depth -= 3;
+                        }
+                        debug_assert!(depth > 0);
+                        alpha = value;
+                    } else {
                         self.stack[si.index()].cutoff_count += i32::from(extension < 2 || N::PV);
                         break;
                     }
-
-                    // One improvement found is evidence the rest are unlikely to beat it,
-                    // so the remaining moves are searched shallower. Bounded away from the
-                    // frontier, where losing three plies would drop into quiescence.
-                    if depth > 3 && depth < 12 && !is_decisive(value) {
-                        depth -= 3;
-                    }
-
-                    alpha = value;
                 }
             }
 
@@ -2605,7 +2605,7 @@ impl SearchWorker {
         //
         // A fail-high value is pulled back toward beta in proportion to how shallow the
         // node was: a shallow search that overshot is claiming more than it proved.
-        if best_value >= beta && !is_decisive(best_value) && !is_decisive(alpha) {
+        if !is_decisive(best_value) && best_value > beta && !is_decisive(alpha) {
             best_value = Value::new((best_value.get() * depth + beta.get()) / (depth + 1));
         }
 
@@ -2963,6 +2963,7 @@ impl SearchWorker {
                 // Blended toward beta rather than returned raw: nothing below this node was
                 // searched, so the full margin was never proved.
                 best_value = Value::new((478 * best_value.get() + 546 * beta.get()) / 1024);
+                // The evaluation alone, as `node` stores it: a bound on no value is no bound.
                 if !tt_hit {
                     tt.store(
                         probe,
@@ -2970,7 +2971,7 @@ impl SearchWorker {
                         VALUE_NONE,
                         unadjusted_static_eval,
                         DEPTH_UNSEARCHED,
-                        Bound::Lower,
+                        Bound::None,
                         false,
                     );
                 }
