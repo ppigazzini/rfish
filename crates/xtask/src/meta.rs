@@ -927,8 +927,8 @@ const MUTANTS: &[Mutant] = &[
         // one of them reads the FIRST answer the process gives.
         label: "ucinewgame no longer clears the worker histories",
         file: "crates/rfish/src/uci.rs",
-        find: "        self.tt.clear();\n        self.pool.clear();",
-        replace: "        self.tt.clear();",
+        find: "        self.pool.clear(&self.tt);\n    }\n\n    fn cmd_position",
+        replace: "        self.tt.clear();\n    }\n\n    fn cmd_position",
         gate: "repro-search",
     },
     Mutant {

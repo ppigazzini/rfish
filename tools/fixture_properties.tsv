@@ -115,6 +115,7 @@ eval-middlegame-with-a-hanging-piece	crates/rfish-engine/src/eval/nnue/mod.rs	to
 tb-root-probe-wins	crates/rfish-engine/src/platform/syzygy/mod.rs	tools/cases/tbpv.uci	8/8/8/8/8/4k3/8/4K2R w
 tb-pv-ends-on-a-draw-with-the-rule-off	crates/rfish-engine/src/search/worker.rs	tools/cases/tbrule50.uci	moves c5c6 c8b8 c6b5 b8c8 b5c6 c8b8 c6c5
 option-syzygy50moverule-off	crates/rfish-engine/src/platform/syzygy/mod.rs	tools/cases/tbrule50.uci	setoption name Syzygy50MoveRule value false
+options-that-forget-the-game	crates/rfish-engine/src/platform/threads.rs	tools/cases/optionclears.uci	setoption name Threads value 1
 tb-pv-enters-the-tables-below-the-root	crates/rfish-engine/src/search/worker.rs	tools/cases/tbpv.uci	1k6/1P6/2P5/8/K7/8/8/8 w
 tb-pv-extended-to-mate	crates/rfish-engine/src/platform/syzygy/mod.rs	tools/cases/tbpv.uci	8/8/8/8/8/4k3/4p3/4K3 w
 

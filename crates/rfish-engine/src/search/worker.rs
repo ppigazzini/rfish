@@ -447,10 +447,11 @@ impl SearchWorker {
         self.tablebases = tb;
     }
 
-    /// The registry this worker is using, if any.
-    #[must_use]
-    pub fn tablebases(&self) -> Option<Arc<crate::platform::syzygy::TableRegistry>> {
-        self.tablebases.clone()
+    /// Take the network, the tablebases and the probe limits another worker has.
+    pub fn adopt_resources(&mut self, from: &SearchWorker) {
+        self.set_network(from.network.clone());
+        self.set_tablebases(from.tablebases.clone());
+        self.set_tb_limits(from.tb_probe_depth, from.tb_probe_limit, from.tb_use_rule50);
     }
 
     /// How deep a node must be before it is worth probing, and how many pieces a table
@@ -473,12 +474,6 @@ impl SearchWorker {
     /// see `docs/multithreading.md`.
     pub fn set_network(&mut self, network: Option<Arc<Network>>) {
         self.network = network;
-    }
-
-    /// The network this worker is using, if any.
-    #[must_use]
-    pub fn network(&self) -> Option<Arc<Network>> {
-        self.network.clone()
     }
 
     /// How many nodes this worker has searched.
@@ -3937,6 +3932,18 @@ mod tests {
         w.order_tb_root_lines(1);
         assert_eq!(w.root_moves[0].mv, legal[0]);
         assert_eq!(w.root_moves[1].tb_rank, 900);
+    }
+
+    /// A helper that `Threads` adds probes under the options already set, not the defaults.
+    #[test]
+    fn an_added_worker_adopts_the_probe_limits() {
+        use crate::platform::syzygy::Rule50;
+        let mut main = SearchWorker::new(0, SharedState::new());
+        main.set_tb_limits(9, 3, Rule50::Ignore);
+        let mut added = SearchWorker::new(1, SharedState::new());
+        added.adopt_resources(&main);
+        assert_eq!((added.tb_probe_depth, added.tb_probe_limit), (9, 3));
+        assert!(!added.tb_use_rule50.applies());
     }
 
     /// With only WDL tables the PV walk still checks each move the search chose, and stops

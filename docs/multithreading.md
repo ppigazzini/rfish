@@ -83,11 +83,14 @@ More than one thread is **not** deterministic, and cannot be: the divergence is 
 mechanism. The properties that must hold, and that the tests assert, are that a
 multi-threaded run returns a **legal** move, joins cleanly, and honours a stop request.
 
-## `resize` keeps thread 0
+## `resize` forgets the game
 
-A `Threads` change mid-game truncates or extends the worker vector and keeps thread 0's
-histories. Thread 0's history is the one the next search benefits most from, so throwing it
-away for a configuration change would cost strength for no reason.
+`Threads` and `NumaPolicy` clear every worker's histories, the clock model and the
+transposition table, whether or not the thread count changes. Upstream does it by destroying
+the pool and building a new one; here the workers that stay are cleared and the added ones take
+the network, the tablebases and the probe limits from thread 0. `Hash` clears the table alone,
+and a `NumaPolicy` the engine refuses clears nothing. `tools/cases/optionclears.uci` holds each
+against upstream.
 
 ## What is not here
 
@@ -123,7 +126,7 @@ not blind to it.
 |---|---|---|
 | `tsan` | a four-thread `bench` under ThreadSanitizer: the table and the counters, on the paths a real search takes — not the vote, which a `depth` limit skips and which runs after the join | [tooling-ci.md](tooling-ci.md) |
 | `repro-search` | what a completed search leaves for the next one — at ONE thread, which is the limit of the row | [engine-search.md](engine-search.md) |
-| `test` | the vote over a constructed candidate set, and that a resized pool keeps at least the main thread and still searches — both in-process, at 1 and 3 workers | [tooling-ci.md](tooling-ci.md) |
+| `test` | the vote over a constructed candidate set, and that a resized pool forgets the game, keeps at least the main thread and still searches — both in-process, at 1 and 3 workers | [tooling-ci.md](tooling-ci.md) |
 
 A worker's `Histories` alone is tens of megabytes — the pawn and continuation tables, sized in
 `search/history.rs`, dominate — so a harness must never drive `Threads` near the option's

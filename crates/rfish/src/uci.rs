@@ -344,17 +344,16 @@ impl Engine {
     fn apply_option(&mut self, name: &str, out: &mut impl Write) {
         match name.to_ascii_lowercase().as_str() {
             "hash" => self.resize_table(self.options.spin("Hash") as usize),
-            "clear hash" => {
-                self.tt.clear();
-                self.pool.clear();
-            }
+            "clear hash" => self.pool.clear(&self.tt),
             "threads" => {
-                self.pool.resize(self.options.spin("Threads") as usize);
+                self.pool.resize(self.options.spin("Threads") as usize, &self.tt);
                 self.report_thread_allocation(out);
             }
             "numapolicy" => {
                 let value = self.options.text("NumaPolicy").to_string();
                 if self.set_numa_config_from_option(&value) {
+                    // Upstream rebuilds the pool on the new topology, so the game is forgotten.
+                    self.pool.clear(&self.tt);
                     self.report_numa_config(out);
                     self.report_thread_allocation(out);
                 } else {
@@ -562,8 +561,7 @@ impl Engine {
     }
 
     fn cmd_newgame(&mut self) {
-        self.tt.clear();
-        self.pool.clear();
+        self.pool.clear(&self.tt);
     }
 
     fn cmd_position(&mut self, args: &[&str], out: &mut impl Write) {
@@ -1118,9 +1116,7 @@ impl Engine {
         // A SINGLE `ucinewgame` before the whole run, not one per position: the table and
         // the histories carry across positions, and that is part of what the number means.
         self.resize_table(spec.hash_mb);
-        self.pool.resize(spec.threads);
-        self.pool.clear();
-        self.tt.clear();
+        self.pool.resize(spec.threads, &self.tt);
 
         let start = Instant::now();
         let mut total_nodes = 0u64;

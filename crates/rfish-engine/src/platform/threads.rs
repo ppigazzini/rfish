@@ -66,24 +66,19 @@ impl ThreadPool {
         ThreadPool { workers, shared, tm: TimeManagement::default() }
     }
 
-    /// Resize to `n` threads, keeping thread 0's histories.
+    /// Rebuild the pool at `n` threads, with the histories and `tt` as new.
     ///
-    /// Thread 0's history is the one the next search benefits most from, so a `Threads`
-    /// change mid-game does not throw away what the game has learned.
-    pub fn resize(&mut self, n: usize) {
+    /// Upstream destroys every worker, constructs the new set and reallocates the table, so a
+    /// `Threads` that names the current count forgets as much as one that changes it.
+    pub fn resize(&mut self, n: usize, tt: &TranspositionTable) {
         let n = n.max(1);
-        if n == self.workers.len() {
-            return;
-        }
-        // A new worker inherits whatever network the pool is using, or `Threads 4` after
-        // `EvalFile` would leave three workers evaluating with the classical fallback.
-        let network = self.workers.first().and_then(SearchWorker::network);
-        let tb = self.workers.first().and_then(SearchWorker::tablebases);
         self.workers.truncate(n);
+        self.clear(tt);
         while self.workers.len() < n {
+            // A new worker inherits what the options have loaded and set, or `Threads 4` after
+            // `EvalFile` would leave three workers evaluating with the classical fallback.
             let mut w = SearchWorker::new(self.workers.len(), Arc::clone(&self.shared));
-            w.set_network(network.clone());
-            w.set_tablebases(tb.clone());
+            w.adopt_resources(&self.workers[0]);
             self.workers.push(w);
         }
     }
@@ -131,8 +126,12 @@ impl ThreadPool {
         }
     }
 
-    /// Forget every history on every thread. Called on `ucinewgame`.
-    pub fn clear(&mut self) {
+    /// Forget every history on every thread, and `tt`. Called on `ucinewgame`.
+    ///
+    /// One call for the two, because a search writes both and no command forgets only the
+    /// histories: a caller that cleared one alone would carry the old game into the new.
+    pub fn clear(&mut self, tt: &TranspositionTable) {
+        tt.clear();
         for w in &mut self.workers {
             w.clear();
         }
@@ -363,15 +362,15 @@ mod tests {
 
     #[test]
     fn resizing_keeps_the_pool_usable() {
+        let tt = TranspositionTable::new(4);
         let mut pool = ThreadPool::new(1);
-        pool.resize(3);
+        pool.resize(3, &tt);
         assert_eq!(pool.len(), 3);
-        pool.resize(1);
+        pool.resize(1, &tt);
         assert_eq!(pool.len(), 1);
-        pool.resize(0);
+        pool.resize(0, &tt);
         assert_eq!(pool.len(), 1, "a pool always has at least the main thread");
 
-        let tt = TranspositionTable::new(4);
         let pos = Position::from_fen(START_FEN, false).expect("valid");
         let r = pool.search(&pos, &depth_limits(4), &tt, &opts(1), &mut SilentSink);
         assert!(r.best_move.is_ok());
@@ -423,13 +422,29 @@ mod tests {
         assert_eq!(first.score, second.score);
     }
 
+    /// `Threads` forgets the game even when it names the count already running, as upstream's
+    /// does: it rebuilds the pool and the table whatever the value.
+    #[test]
+    fn a_resize_to_the_same_count_forgets_the_game() {
+        let mut pool = ThreadPool::new(1);
+        let tt = TranspositionTable::new(4);
+        let pos = Position::from_fen(START_FEN, false).expect("valid");
+        let nodes = |p: &mut ThreadPool| {
+            p.search(&pos, &depth_limits(7), &tt, &opts(1), &mut SilentSink).nodes
+        };
+        let first = nodes(&mut pool);
+        assert_ne!(nodes(&mut pool), first, "a second search starts from what the first taught");
+        pool.resize(1, &tt);
+        assert_eq!(nodes(&mut pool), first, "the resized pool remembered the game");
+    }
+
     #[test]
     fn clear_forgets_the_histories_without_breaking_the_pool() {
         let mut pool = ThreadPool::new(2);
         let tt = TranspositionTable::new(4);
         let pos = Position::from_fen(START_FEN, false).expect("valid");
         pool.search(&pos, &depth_limits(5), &tt, &opts(1), &mut SilentSink);
-        pool.clear();
+        pool.clear(&tt);
         let r = pool.search(&pos, &depth_limits(5), &tt, &opts(1), &mut SilentSink);
         assert!(r.best_move.is_ok());
     }
