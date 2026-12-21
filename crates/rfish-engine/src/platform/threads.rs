@@ -49,6 +49,10 @@ pub struct ThreadPool {
     /// The clock model, which outlives one `go`: a `nodestime` budget is spent across the
     /// whole game, and the time-left factor is fixed on the first move and reused.
     tm: TimeManagement,
+    /// Whether a search has written the histories or the table since both were last cleared.
+    ///
+    /// [`ThreadPool::search`] is the only writer of either, so it alone sets this.
+    dirty: bool,
 }
 
 impl core::fmt::Debug for ThreadPool {
@@ -63,13 +67,14 @@ impl ThreadPool {
     pub fn new(n: usize) -> ThreadPool {
         let shared = SharedState::new();
         let workers = (0..n.max(1)).map(|i| SearchWorker::new(i, Arc::clone(&shared))).collect();
-        ThreadPool { workers, shared, tm: TimeManagement::default() }
+        ThreadPool { workers, shared, tm: TimeManagement::default(), dirty: false }
     }
 
     /// Rebuild the pool at `n` threads, with the histories and `tt` as new.
     ///
     /// Upstream destroys every worker, constructs the new set and reallocates the table, so a
-    /// `Threads` that names the current count forgets as much as one that changes it.
+    /// `Threads` that names the current count forgets as much as one that changes it. With
+    /// nothing to forget only the count is acted on: a new worker is born cleared.
     pub fn resize(&mut self, n: usize, tt: &TranspositionTable) {
         let n = n.max(1);
         self.workers.truncate(n);
@@ -130,12 +135,24 @@ impl ThreadPool {
     ///
     /// One call for the two, because a search writes both and no command forgets only the
     /// histories: a caller that cleared one alone would carry the old game into the new.
+    /// Free when no search has run since the last call: `bench` and a GUI's opening
+    /// commands each ask several times, and each used to fill the table and every history.
     pub fn clear(&mut self, tt: &TranspositionTable) {
+        if !self.dirty {
+            return;
+        }
         tt.clear();
         for w in &mut self.workers {
             w.clear();
         }
         self.tm.clear();
+        self.dirty = false;
+    }
+
+    /// Whether a search has run since the histories and the table were last cleared.
+    #[must_use]
+    pub fn is_dirty(&self) -> bool {
+        self.dirty
     }
 
     /// Search `pos` with every thread and return thread 0's result.
@@ -151,6 +168,7 @@ impl ThreadPool {
         opts: &SearchOptions,
         sink: &mut dyn InfoSink,
     ) -> SearchResult {
+        self.dirty = true;
         self.shared.reset();
         self.shared.set_searching_unbounded(limits.is_unbounded());
         tt.new_search();
@@ -436,6 +454,12 @@ mod tests {
         assert_ne!(nodes(&mut pool), first, "a second search starts from what the first taught");
         pool.resize(1, &tt);
         assert_eq!(nodes(&mut pool), first, "the resized pool remembered the game");
+        // The second clear finds nothing to do, and must not leave the third doing nothing.
+        pool.clear(&tt);
+        pool.clear(&tt);
+        assert_eq!(nodes(&mut pool), first, "a clear remembered the game");
+        pool.clear(&tt);
+        assert_eq!(nodes(&mut pool), first, "a clear after a skipped one remembered the game");
     }
 
     #[test]

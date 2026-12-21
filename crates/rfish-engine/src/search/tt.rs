@@ -166,6 +166,12 @@ impl TranspositionTable {
         self.generation.store(0, Ordering::Relaxed);
     }
 
+    /// The size of the table in megabytes, as `Hash` spells it.
+    #[must_use]
+    pub fn size_mb(&self) -> usize {
+        self.clusters.len() * CLUSTER_BYTES / (1024 * 1024)
+    }
+
     /// How many clusters the table holds.
     #[must_use]
     pub fn cluster_count(&self) -> usize {

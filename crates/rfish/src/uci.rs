@@ -790,10 +790,16 @@ impl Engine {
 
     /// Resize the transposition table, failing the way upstream fails.
     ///
+    /// A table that already has the size and that no search has written is left alone.
+    /// Reallocating one that HAS been written is the clear `Hash` promises, whatever its value.
+    ///
     /// A `Hash` the machine cannot provide is not a bug in the value -- it is inside the
     /// option's declared range -- so upstream reports it on standard error and exits 1
     /// rather than dying. rfish aborted with a core dump before this existed.
     fn resize_table(&mut self, mb: usize) {
+        if !self.pool.is_dirty() && self.tt.size_mb() == mb {
+            return;
+        }
         if !self.tt.resize(mb) {
             eprintln!("Failed to allocate {mb}MB for transposition table.");
             std::process::exit(1);
