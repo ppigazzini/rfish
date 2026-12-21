@@ -143,6 +143,15 @@ because the RATIO between them is the argument for the axis — three times the 
 — and that ratio is stable where the counts are not. Name the pin beside a workload size, and
 read the size itself off `perf-budget`'s own line rather than off this page.
 
+**One probing reading is not a verdict.** The count jumps between runs of ONE binary on one
+command line, by more than ten times the gate's tolerance. Of 36 runs at `3ce968faa`, 22 agreed
+to within 2,000 instructions, 10 read about 5.8M more (+0.07%) or worse, and 4 landed between
+or just below. The engine's own code retires the same count each time: the excess is glibc's
+`_int_malloc`, the chunk merging around it and the copies `realloc` makes. The size of the
+environment does not decide it, though it looked so until each size was run six times. Take
+five readings a side and compare the value that REPEATS; a lone red here is a reason to run it
+again. The bench axis has not shown it: repeats there agree to a few hundred instructions.
+
 The corpus is stripped of its `#` header into `target/probe/` first, and both binaries are
 pointed at that: this port's `bench` skips comment lines and **upstream's does not** — it
 answers `CRITICAL ERROR: Invalid FEN. Invalid piece: #`. A differential axis whose workload
