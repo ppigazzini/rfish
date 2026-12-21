@@ -31,6 +31,7 @@ uci-handshake	crates/rfish/src/uci.rs	tools/cases/handshake.uci	uci\nisready
 isready-with-no-search-running	crates/rfish/src/uci.rs	tools/cases/handshake.uci	\nisready\n
 unknown-command	crates/rfish/src/uci.rs	tools/cases/errors.uci	notacommand
 unknown-option-name	crates/rfish/src/options.rs	tools/cases/errors.uci	setoption name NoSuchOption
+numa-policy-names-an-absent-cpu	crates/rfish-engine/src/platform/numa.rs	tools/cases/errors.uci	setoption name NumaPolicy value 999999
 illegal-move-in-a-position-line	crates/rfish/src/uci.rs	tools/cases/errors.uci	moves e2e5
 malformed-fen	crates/rfish-engine/src/board/position.rs	tools/cases/errors.uci	position fen this is not a fen at all
 board-display	crates/rfish/src/uci.rs	tools/cases/board.uci	\nd\n

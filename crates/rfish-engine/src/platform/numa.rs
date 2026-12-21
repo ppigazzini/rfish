@@ -425,11 +425,21 @@ impl NumaConfig {
 
     /// Parse an explicit policy: nodes separated by `:`, processors by `,`, ranges by `-`.
     ///
-    /// `None` when a processor is named twice or when nothing parsed at all. Both mean the
-    /// operator asked for something the engine cannot honour, and upstream keeps the
-    /// previous config rather than guessing.
+    /// `None` when a processor does not exist on this system, when one is named twice, or when
+    /// nothing parsed at all. Each means the operator asked for something the engine cannot
+    /// honour, and upstream keeps the previous config rather than guessing.
+    ///
+    /// The system is read with the process affinity ignored, as upstream's
+    /// `from_system(SystemNumaPolicy{}, false)` does: a processor this process may not use
+    /// today still exists (upstream 42688830e).
     #[must_use]
     pub fn from_string(s: &str) -> Option<NumaConfig> {
+        Self::from_string_on(s, &NumaConfig::from_system(AutoPolicy::System, false))
+    }
+
+    /// [`NumaConfig::from_string`] against a given `system`, so a test parses one policy the
+    /// same way on every host.
+    fn from_string_on(s: &str, system: &NumaConfig) -> Option<NumaConfig> {
         let mut cfg = NumaConfig::empty();
         let mut n = 0;
         let mut total = 0usize;
@@ -442,8 +452,8 @@ impl NumaConfig {
             if total > MAX_TOTAL_CPUS {
                 return None;
             }
-            for idx in indices {
-                if !cfg.add_cpu_to_node(NumaIndex::new(n), CpuIndex::new(idx)) {
+            for idx in indices.into_iter().map(CpuIndex::new) {
+                if !system.is_cpu_assigned(idx) || !cfg.add_cpu_to_node(NumaIndex::new(n), idx) {
                     return None;
                 }
             }
@@ -583,6 +593,20 @@ impl NumaConfig {
 mod tests {
     use super::*;
 
+    /// One node holding `cpus` processors, so a policy parses the same on every host.
+    fn system(cpus: usize) -> NumaConfig {
+        let mut cfg = NumaConfig::empty();
+        for c in (0..cpus).map(CpuIndex::new) {
+            assert!(cfg.add_cpu_to_node(NumaIndex::new(0), c));
+        }
+        cfg
+    }
+
+    /// Parse against a 128-way machine, the largest any case below names.
+    fn parse(s: &str) -> Option<NumaConfig> {
+        NumaConfig::from_string_on(s, &system(128))
+    }
+
     #[test]
     fn a_shortened_list_parses_singles_and_ranges() {
         assert_eq!(indices_from_shortened_string("0"), vec![0]);
@@ -613,7 +637,7 @@ mod tests {
 
     #[test]
     fn an_explicit_policy_round_trips_through_its_own_syntax() {
-        let cfg = NumaConfig::from_string("0-3:4-7").expect("valid spec");
+        let cfg = parse("0-3:4-7").expect("valid spec");
         assert_eq!(cfg.num_numa_nodes(), 2);
         assert_eq!(cfg.num_cpus(), 8);
         assert_eq!(cfg.num_cpus_in_numa_node(NumaIndex::new(0)), 4);
@@ -623,35 +647,47 @@ mod tests {
     }
 
     /// A policy whose RANGES are each legal but whose SUM is not must be refused before it
-    /// allocates. Upstream accepts this shape; measured here, 735 bytes of input reached
-    /// 2.8 GB resident and then aborted.
+    /// allocates. Measured here, 735 bytes of input reached 2.8 GB resident and then aborted.
+    /// Two rules refuse it now -- the total, and a processor the system does not have.
     #[test]
     fn a_policy_naming_more_processors_than_any_machine_has_is_refused() {
         let many: Vec<String> = (0..40)
             .map(|i: usize| format!("{}-{}", i * 1_100_000, i * 1_100_000 + 1_048_573))
             .collect();
-        assert!(
-            NumaConfig::from_string(&many.join(",")).is_none(),
-            "the SUM must be bounded, not only each range"
-        );
+        assert!(parse(&many.join(",")).is_none(), "the SUM must be bounded, not only each range");
         // Split across nodes rather than within one -- the other way to write it.
-        assert!(NumaConfig::from_string(&many.join(":")).is_none());
+        assert!(parse(&many.join(":")).is_none());
 
         // The bound is a bound, not a blanket refusal: a real machine still parses.
-        let real = NumaConfig::from_string("0-63:64-127").expect("a 128-way machine is fine");
+        let real = parse("0-63:64-127").expect("a 128-way machine is fine");
         assert_eq!(real.num_cpus(), 128);
     }
 
     #[test]
     fn a_processor_named_twice_is_refused() {
-        assert!(NumaConfig::from_string("0-3:3-7").is_none());
-        assert!(NumaConfig::from_string("").is_none());
-        assert!(NumaConfig::from_string("nonsense").is_none());
+        assert!(parse("0-3:3-7").is_none());
+        assert!(parse("").is_none());
+        assert!(parse("nonsense").is_none());
+    }
+
+    /// Upstream 42688830e: binding a thread to a processor the machine lacks fails, so the
+    /// policy that names one is refused whole, whichever node names it.
+    #[test]
+    fn a_processor_the_system_does_not_have_is_refused() {
+        let on16 = |s: &str| NumaConfig::from_string_on(s, &system(16));
+        for absent in ["16", "0-3:16", "15-16", "999999", "0-3:65535"] {
+            assert!(on16(absent).is_none(), "{absent}");
+        }
+        // The walk over a range that ends at the last index must end too.
+        assert!(on16(&format!("{}-{}", usize::MAX - 1, usize::MAX)).is_none());
+        assert_eq!(on16("15").expect("the last processor exists").num_cpus(), 1);
+        // The host's own topology always holds something, and never this.
+        assert!(NumaConfig::from_string("999999").is_none());
     }
 
     #[test]
     fn the_spec_string_collapses_runs_but_not_gaps() {
-        let cfg = NumaConfig::from_string("0,1,2,5:8").expect("valid spec");
+        let cfg = parse("0,1,2,5:8").expect("valid spec");
         assert_eq!(cfg.to_string_spec(), "0-2,5:8");
     }
 
@@ -662,7 +698,7 @@ mod tests {
     /// a hand-set affinity may disagree with the OS's and only binding reconciles them.
     #[test]
     fn one_system_node_never_suggests_binding() {
-        let mut cfg = NumaConfig::from_string("0-15").expect("valid spec");
+        let mut cfg = parse("0-15").expect("valid spec");
         assert!(cfg.suggests_binding_threads(8), "an explicit config always binds");
         cfg.custom_affinity = false;
         for threads in [1usize, 2, 8, 64] {
@@ -672,7 +708,7 @@ mod tests {
 
     #[test]
     fn a_single_thread_never_suggests_binding() {
-        let mut cfg = NumaConfig::from_string("0-7:8-15").expect("valid spec");
+        let mut cfg = parse("0-7:8-15").expect("valid spec");
         cfg.custom_affinity = false;
         assert!(!cfg.suggests_binding_threads(1));
         assert!(cfg.suggests_binding_threads(8));
@@ -680,7 +716,7 @@ mod tests {
 
     #[test]
     fn threads_are_distributed_proportionally_to_node_size() {
-        let cfg = NumaConfig::from_string("0-7:8-11").expect("valid spec");
+        let cfg = parse("0-7:8-11").expect("valid spec");
         let d = cfg.distribute_threads_among_numa_nodes(12);
         assert_eq!(d.len(), 12);
         let on0 = d.iter().filter(|&&n| n == NumaIndex::new(0)).count();
@@ -691,7 +727,7 @@ mod tests {
 
     #[test]
     fn one_node_puts_every_thread_on_node_zero() {
-        let cfg = NumaConfig::from_string("0-3").expect("valid spec");
+        let cfg = parse("0-3").expect("valid spec");
         assert_eq!(cfg.distribute_threads_among_numa_nodes(5), vec![NumaIndex::new(0); 5]);
     }
 

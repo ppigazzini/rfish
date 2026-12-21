@@ -28,8 +28,9 @@ page.
 **An option value that becomes an allocation is bounded where it is parsed, and `NumaPolicy`
 is the case that proves it matters.** It accepts a processor list; upstream bounds each range
 and not their sum, and a few hundred bytes of input reached gigabytes of resident memory here
-before the allocator gave up. `numa.rs` bounds the total. `Hash` and `Threads` are the other
-two of the three, and [shell.md](shell.md) owns them.
+before the allocator gave up. `numa.rs` bounds the total, and refuses a processor the system
+does not have, as upstream does since `42688830e`. `Hash` and `Threads` are the other two of
+the three, and [shell.md](shell.md) owns them.
 
 ## What upstream has here that rfish does not
 
