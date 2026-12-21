@@ -1699,26 +1699,18 @@ impl SearchWorker {
         let excluded_move = self.stack[si.index()].excluded_move;
         let pos_key = self.pos.key();
         let probe = tt.probe(pos_key);
+        // A miss carries the empty data -- no move, `VALUE_NONE`, not PV -- so every field below
+        // is read without asking whether the probe hit.
         let tt_hit = probe.hit;
         self.stack[si.index()].tt_hit = tt_hit;
-        let tt_move = if N::ROOT {
-            self.root_moves[self.pv_index].pv[0]
-        } else if tt_hit {
-            probe.data.mv
-        } else {
-            Move::NONE
-        };
-        let tt_value = if tt_hit {
-            value_from_tt(probe.data.value, ply, self.pos.rule50_count())
-        } else {
-            VALUE_NONE
-        };
+        let tt_move = if N::ROOT { self.root_moves[self.pv_index].pv[0] } else { probe.data.mv };
+        let tt_value = value_from_tt(probe.data.value, ply, self.pos.rule50_count());
         let tt_depth = probe.data.depth;
         let tt_bound = probe.data.bound;
         self.stack[si.index()].tt_pv = if excluded_move.is_some() {
             self.stack[si.index()].tt_pv
         } else {
-            N::PV || (tt_hit && probe.data.is_pv)
+            N::PV || probe.data.is_pv
         };
         let tt_capture = tt_move.is_some() && self.pos.is_capture_stage(tt_move);
 
@@ -1854,6 +1846,8 @@ impl SearchWorker {
                         let next_hit = next.hit;
                         self.pos.undo_move(tt_move);
 
+                        // The hit is asked first although a miss already answers `VALUE_NONE`:
+                        // dropping it costs instructions on the probing workload.
                         if !next_hit || !is_valid(next_value) {
                             return tt_value;
                         }
@@ -2878,13 +2872,8 @@ impl SearchWorker {
         let probe = tt.probe(pos_key);
         let tt_hit = probe.hit;
         self.stack[si.index()].tt_hit = tt_hit;
-        let tt_move = if tt_hit { probe.data.mv } else { Move::NONE };
-        let tt_value = if tt_hit {
-            value_from_tt(probe.data.value, ply, self.pos.rule50_count())
-        } else {
-            VALUE_NONE
-        };
-        let pv_hit = tt_hit && probe.data.is_pv;
+        let tt_move = probe.data.mv;
+        let tt_value = value_from_tt(probe.data.value, ply, self.pos.rule50_count());
 
         if !Q::PV
             && probe.data.depth >= DEPTH_QS
@@ -3098,7 +3087,7 @@ impl SearchWorker {
             unadjusted_static_eval,
             DEPTH_QS,
             if best_value >= beta { Bound::Lower } else { Bound::Upper },
-            pv_hit,
+            probe.data.is_pv,
         );
 
         best_value

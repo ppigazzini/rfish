@@ -220,18 +220,17 @@ impl TranspositionTable {
             // A key match is not yet a hit: the entry must also be OCCUPIED. An entry
             // whose depth was penalised down to zero keeps its key but has been
             // retired, and reading it as a hit would resurrect a score the search
-            // deliberately discarded.
+            // deliberately discarded. The slot is still the one to write to, and the data is
+            // the empty data: a caller reads the fields without asking `hit` first.
             //
             // The generation is NOT refreshed here. Upstream's probe only reads, and
             // refreshing on read would keep a stale entry alive across generations and
             // change which entries the replacement sweep evicts.
-            return TTProbe {
-                hit: depth8 != 0,
-                data: decode(e, depth8, gen_bound),
-                cluster,
-                slot,
-                key,
-            };
+            if depth8 != 0 {
+                let data = decode(e, depth8, gen_bound);
+                return TTProbe { hit: true, data, cluster, slot, key };
+            }
+            return TTProbe { hit: false, data: empty_data(), cluster, slot, key };
         }
 
         // Miss: pick the replacement victim now, by upstream's rule -- prefer the entry
