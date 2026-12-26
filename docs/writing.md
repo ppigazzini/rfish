@@ -101,8 +101,8 @@ A measurement is a fact about the tree, not a story about the week. Write it as 
 reader applies now, and let the number be the evidence.
 
 **One example beats three paragraphs**, and **pair every prohibition with an alternative**.
-"Do not reach for an intrinsic" leaves a reader stuck; "do not reach for an intrinsic — every
-`std::arch` one is an `unsafe fn`; use `std::simd`, which needs no `unsafe` block" does not.
+"Do not reach for an intrinsic" leaves a reader stuck; "do not reach for an intrinsic — calling a
+`std::arch` one takes `unsafe`; use `std::simd`, which needs no `unsafe` block" does not.
 
 **Cut anything that does not help implement or verify.** Background a reader could get from
 Stockfish's own wiki belongs in [references.md](references.md) as a link. Length is not

@@ -242,8 +242,9 @@ The toolchain is pinned to a **dated nightly** in `rust-toolchain.toml`, for exa
 feature: `portable_simd`, which the NNUE kernels use. That pin does not weaken the central
 property — `std::simd` is **safe**, needs no `unsafe` block, and leaves
 `cargo xtask unsafe-lint` asserting the same thing it always did. `std::arch` intrinsics
-were the alternative and are refused for the opposite reason: every one of them is an
-`unsafe fn`. Nothing else nightly is enabled — not `allocator_api`, not a niche attribute.
+were the alternative and are refused for the opposite reason: a safe caller cannot enter the
+`#[target_feature]` function they run in without an `unsafe` block. Nothing else nightly is
+enabled — not `allocator_api`, not a niche attribute.
 
 The pin is DATED rather than `nightly`, because the instruction mix and every perf number
 in the ledger are properties of the compiler and a floating channel would silently

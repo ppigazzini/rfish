@@ -196,9 +196,13 @@ works because release wraps a bare `+` will pass `cargo xtask signature` and fai
 
 ## 8. SIMD: what the constraint actually cost
 
-Upstream's NNUE kernels are hand-written intrinsics behind `#if` per instruction set. Every
-`std::arch` intrinsic is an `unsafe fn`, so that route is out and no crate wrapping one gets
-back in.
+Upstream's NNUE kernels are hand-written intrinsics behind `#if` per instruction set. That
+route is out, and no crate wrapping it gets back in. An intrinsic that touches no pointer is
+safe to call, but only from a function carrying the same `#[target_feature]`, and entering that
+function from one without the attribute takes an `unsafe` block. The compiler closes each way
+round: `main` and a safe trait method may not carry the attribute, a function that does is
+neither a safe `fn` pointer nor an `FnOnce` a thread can start on, and `-C target-feature` does
+not lift the rule. The loads and stores take raw pointers and are `unsafe fn` themselves.
 
 `std::simd` is the other half of the answer and it is **not** an exception to the rule: it
 needs no `unsafe` block, so `forbid(unsafe_code)` is untouched and `cargo xtask unsafe-lint`
@@ -476,7 +480,7 @@ language — it is a limit of the intersection this port has chosen:
 
 | route to explicit SIMD | safe? | stable? | usable here |
 |---|---|---|---|
-| `std::arch` intrinsics | **no** — every intrinsic is an `unsafe fn` | yes | no, `unsafe_code = "forbid"` |
+| `std::arch` intrinsics | **no** — entering the `#[target_feature]` function that may call one takes `unsafe` | yes | no, `unsafe_code = "forbid"` |
 | `std::simd` (`portable_simd`) | **yes** — no `unsafe` needed | **no** — nightly only | **yes**, at the cost of the dated nightly `rust-toolchain.toml` pins |
 | autovectorised scalar loops | yes | yes | yes, and it is still what most of the NNUE uses |
 
@@ -1354,14 +1358,16 @@ mirror image, where forcing a shape on a loop that was already register-resident
 The test is whether the outlined body runs on a different schedule from its caller, and here
 it is once per stage against once per move.
 
-### 18.13 Software prefetch is out of reach, and a discarded load is not a substitute
+### 18.13 Software prefetch costs a second nightly feature, and a discarded load is not a substitute
 
 Upstream issues `prefetch(tt.get_cluster(pos.prefetch_key(move)))` at the top of the search's
 `do_move`, so the child's cluster is resident by the time it probes (`search.cpp:706` at
 `tools/upstream/UPSTREAM_BASE`); `../mcfish` restored the same placement as a fidelity fix.
-**rfish cannot emit that instruction.** Every `std::arch` intrinsic is an `unsafe fn`, and so
-is every crate that wraps one — the same wall as `mmap` behind `memmap2` in
-[§11](#11-falsified-or-not-attempted-for-a-stated-reason).
+**rfish does not emit that instruction.** `_mm_prefetch` takes `unsafe`, like every `std::arch`
+intrinsic ([§8](#8-simd-what-the-constraint-actually-cost)). `std::hint::prefetch_read` is a
+safe function and compiles to `prefetcht0` under `forbid(unsafe_code)`, but it sits behind the
+unstable `hint_prefetch` feature, and `portable_simd` is the only nightly feature this tree
+enables. No engine build has been measured with it.
 
 The obvious surrogate is safe: read one word of the cluster and throw it away through
 `black_box`. A `Cluster` is 32 bytes at `repr(align(32))`, so it never straddles a line and one
@@ -1414,7 +1420,7 @@ The branch-prediction half of the claim is a separate question and is **not sett
 serving four generation kinds makes a single branch site carry four interleaved histories, which
 is the defect class `../mcfish` measured at 1.382 of upstream's branch misses; rfish's own is
 1.301. Nothing here can resolve it — the instruction effect is 0.007% and this box's paired
-clock has a noise floor near ±4% ([§18.13](#1813-software-prefetch-is-out-of-reach-and-a-discarded-load-is-not-a-substitute)).
+clock has a noise floor near ±4% ([§18.13](#1813-software-prefetch-costs-a-second-nightly-feature-and-a-discarded-load-is-not-a-substitute)).
 It needs hardware counters on a quiet machine, and until someone has them the honest statement
 is that the cost is unknown rather than zero.
 

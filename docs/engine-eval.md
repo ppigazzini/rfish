@@ -191,8 +191,9 @@ changes rather than rounding conveniences:
 
 ## No intrinsics, and one nightly feature
 
-Upstream's kernels are hand-vectorised behind one `#if` per instruction set. Every
-`std::arch` intrinsic is an `unsafe fn`, so that route is closed here whatever it would buy.
+Upstream's kernels are hand-vectorised behind one `#if` per instruction set. Reaching
+a `std::arch` intrinsic takes an `unsafe` block ([docs/idiomatic-rust.md](idiomatic-rust.md) §8),
+so that route is closed here whatever it would buy.
 `std::simd` is not: it is safe, needs no `unsafe` block, and leaves `cargo xtask unsafe-lint`
 asserting exactly what it always did. That is what the dated nightly pin in
 `rust-toolchain.toml` was bought for, and `eval/nnue/layers.rs` and `eval/nnue/features.rs`
@@ -395,9 +396,9 @@ two-stage even/odd fold — and it is **bit-exact and 28% SLOWER**. Both are wor
   the cost model and the conclusion held.
 
 What that leaves: the gap on this layer is the INSTRUCTION, not the shape, and closing it
-needs `std::arch` — which is out, every intrinsic in it being an `unsafe fn`. Treat the first
-affine layer as the price of the constraint until `std::simd` grows a four-way byte dot, and
-spend effort on the blocks where rfish is behind for reasons it can still fix.
+needs `std::arch` — which is out, no intrinsic in it being reachable without `unsafe`. Treat
+the first affine layer as the price of the constraint until `std::simd` grows a four-way byte
+dot, and spend effort on the blocks where rfish is behind for reasons it can still fix.
 
 The fold entry is worth reading with the disassembly beside it: it was ALREADY emitting
 `vpaddw` on four `zmm` registers, so explicit SIMD had nothing left to give it. Check what
@@ -983,7 +984,7 @@ no AVX-512, so the hardware counters decide there. 256 against 128, medians of i
 
 A binary against its own copy reads +0.17% cycles and +0.1% cache misses. The wider tile reads
 four adjacent lines of a weight row in each pass where 128 reads two. It is ../mcfish's value,
-in a tree that also prefetches the rows, which safe Rust cannot do.
+in a tree that also prefetches the rows, which takes a nightly feature this one does not enable.
 
 **A constant is a candidate for tiering exactly when it decides how much state is live across
 a loop.** Sweep those at every tier that can be measured, not at the one the campaign is
