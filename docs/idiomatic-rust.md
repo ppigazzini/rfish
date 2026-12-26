@@ -1440,8 +1440,9 @@ under it. And it was taken at one tier and generalised to the other — which is
 repository warns about for every `--arch` number and had never applied to its own constants.
 
 **A constant is a candidate for tiering exactly when it decides how much state is live across a
-loop.** Sweep those at every tier an instrument can reach, and say so where it cannot: callgrind
-implements no AVX-512, so the third rung here is left at its avx2 value rather than guessed.
+loop.** Sweep those at every tier, and on time as well as on instructions: at the AVX-512 tiers
+256 retires 5% fewer instructions than 128, takes 1% more cycles and misses the cache 14% more
+often, so the third rung stays at its avx2 value ([engine-eval.md](engine-eval.md)).
 
 ### 18.16 A constant trip count is a WIN where the body is small and a LOSS where it is not
 

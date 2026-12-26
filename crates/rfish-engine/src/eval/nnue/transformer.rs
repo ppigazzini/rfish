@@ -490,10 +490,10 @@ impl EvalScratch {
 /// costs 183M at avx2. ../mcfish tiers the same constant the same way and calls it
 /// `ROW_TILE_WIDTH`: 64 / 128 / 256 for sse41 / avx2 / avx512.
 ///
-/// **The avx512 rung is not taken, because this box cannot measure it.** Callgrind implements
-/// no AVX-512, so the deterministic instrument stops at avx2. 256 there is the analogue by
-/// register count — 256 `i16` is 8 `zmm`, exactly what 128 is in `ymm` — and it is ../mcfish's
-/// value; it stays unclaimed until an instrument can settle it.
+/// **The AVX-512 tiers keep 128, because 256 loses there on time.** It retires 5.00% fewer
+/// instructions at avx512icl and 4.95% fewer at avx512, and takes 1.0% to 1.4% MORE cycles
+/// with 14% more cache misses, by the hardware counters over interleaved pairs. 256 is
+/// ../mcfish's value there; `docs/engine-eval.md` has the figures.
 ///
 /// Every value divides `L1`, and none of them moves a score: a tile bounds how many lanes are
 /// carried at once, and each lane accumulates the same rows in the same order — which

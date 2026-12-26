@@ -972,9 +972,18 @@ set it predates [`FeatureTransformer::fold_hybrid`], which reads THREE source ti
 was taken at one tier and generalised to the other, which is the mistake this repository warns
 about for `--arch` numbers and had not applied to its own constants.
 
-**The avx512 rung is not taken.** Callgrind implements no AVX-512, so the deterministic
-instrument stops at avx2 and nothing here can settle 256 there; it is ../mcfish's value and the
-analogue by register count, and it stays unclaimed rather than guessed.
+**The AVX-512 tiers keep 128: 256 wins on instructions and loses on time.** Callgrind implements
+no AVX-512, so the hardware counters decide there. 256 against 128, medians of interleaved pairs:
+
+| tier | bench | pairs | instructions | cycles | cache misses |
+|---|---|---:|---:|---:|---:|
+| avx512icl | `16 1 11` | 12 | −4.85% | **+1.41%** | +13.8% |
+| avx512icl | `16 1 13` | 8 | −5.00% | **+1.02%** | +13.5% |
+| avx512 | `16 1 12` | 8 | −4.84% | **+1.05%** | +14.1% |
+
+A binary against its own copy reads +0.17% cycles and +0.1% cache misses. The wider tile reads
+four adjacent lines of a weight row in each pass where 128 reads two. It is ../mcfish's value,
+in a tree that also prefetches the rows, which safe Rust cannot do.
 
 **A constant is a candidate for tiering exactly when it decides how much state is live across
 a loop.** Sweep those at every tier that can be measured, not at the one the campaign is
