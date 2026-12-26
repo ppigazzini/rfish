@@ -1367,7 +1367,22 @@ Upstream issues `prefetch(tt.get_cluster(pos.prefetch_key(move)))` at the top of
 intrinsic ([§8](#8-simd-what-the-constraint-actually-cost)). `std::hint::prefetch_read` is a
 safe function and compiles to `prefetcht0` under `forbid(unsafe_code)`, but it sits behind the
 unstable `hint_prefetch` feature, and `portable_simd` is the only nightly feature this tree
-enables. No engine build has been measured with it.
+enables.
+
+**The feature is not what keeps it out; the instructions are.** Each upstream site was built with
+it and counted by `cargo xtask budget-ab`, against the same source with the calls compiled out:
+
+| what is prefetched | avx2 | sse41 |
+|---|---|---|
+| the child's table cluster | +0.226% | +0.207% |
+| the three continuation-correction pages | +0.335% | +0.468% |
+| the pawn-history and the four correction lines | +0.387% | +0.441% |
+| the next tile of each weight row | +1.443% | +1.418% |
+
+The first three are the cheaper of two forms at avx2, and no third form can pass. The gate allows
+0.005%, and the prefetch instructions alone, one, three and five a move, are 0.011%, 0.032% and
+0.053% at avx2 before an address is computed. The count holds what a prefetch costs and nothing
+of what it saves.
 
 The obvious surrogate is safe: read one word of the cluster and throw it away through
 `black_box`. A `Cluster` is 32 bytes at `repr(align(32))`, so it never straddles a line and one
