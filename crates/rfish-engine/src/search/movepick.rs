@@ -290,6 +290,9 @@ pub struct MovePicker {
     /// One past the last move deferred to [`Stage::BadMoves`]: the region grows from the
     /// front of the buffer, captures first and then the quiets `GoodQuiet` rejects.
     end_bad_moves: usize,
+    /// The first move of [`Stage::BadMoves`]: 0, or where the few bad captures were moved up
+    /// against the quiets that `GoodQuiet` left in place.
+    start_bad_moves: usize,
 
     pawn_row: PawnRow,
     /// Every square the opponent attacks, once something has asked: the capture scoring
@@ -342,6 +345,7 @@ impl MovePicker {
             end_cur: 0,
             end_bad_captures: 0,
             end_bad_moves: 0,
+            start_bad_moves: 0,
             pawn_row: PawnHistory::row(pos.st().pawn_key),
             threats: None,
         }
@@ -371,6 +375,7 @@ impl MovePicker {
             end_cur: 0,
             end_bad_captures: 0,
             end_bad_moves: 0,
+            start_bad_moves: 0,
             pawn_row: PawnHistory::row(pos.st().pawn_key),
             threats: None,
         }
@@ -438,7 +443,7 @@ impl MovePicker {
     /// Rewind to the bad-moves region at the front of the buffer, and enter the stage that
     /// yields it.
     fn enter_bad_moves(&mut self) {
-        self.cur = 0;
+        self.cur = self.start_bad_moves;
         self.end_cur = self.end_bad_moves;
         self.stage = Stage::BadMoves;
     }
@@ -541,7 +546,7 @@ impl MovePicker {
     /// a tail every member of which scores below the sort's own limit. So once the walk has
     /// seen one move at or below the threshold, the rest of the prefix is at or below it BY
     /// THE ORDERING and the tail is below it BY THE LIMIT -- and the whole remainder is
-    /// deferred, in its order, by one copy.
+    /// deferred where it stands.
     ///
     /// **The tail half of that argument holds only while the limit is at or below the
     /// threshold.** The limit is `-3560 * depth` and the threshold is
@@ -550,18 +555,19 @@ impl MovePicker {
     /// [`Self::good_quiets_are_sorted_past_the_threshold`] is the test that decides which
     /// form the stage takes, and it is a test of the CONSTANTS rather than of a position.
     ///
-    /// Nothing has been deferred before the first bad quiet, so the copy lands directly
-    /// behind the bad captures; the transposition move may ride along, and
-    /// [`Stage::BadMoves`] skips it as every stage does.
+    /// The bad captures, few or none, move up against it over the slots of the quiets already
+    /// yielded. The transposition move may ride along, and [`Stage::BadMoves`] skips it as
+    /// every stage does.
     fn select_good_quiet_sorted(&mut self, buf: &mut MoveBuf) -> Option<Move> {
         while self.cur < self.end_cur {
             let sm = buf[self.cur];
             if sm.score <= GOOD_QUIET_THRESHOLD {
-                let rest = self.cur..self.end_cur;
-                self.end_bad_moves += rest.len();
-                if rest.start != self.end_bad_captures {
-                    buf.copy_within(rest, self.end_bad_captures);
+                self.start_bad_moves = self.cur - self.end_bad_captures;
+                if self.start_bad_moves != 0 {
+                    buf.copy_within(0..self.end_bad_captures, self.start_bad_moves);
                 }
+                self.end_bad_captures = self.cur;
+                self.end_bad_moves = self.end_cur;
                 self.cur = self.end_cur;
                 return None;
             }
