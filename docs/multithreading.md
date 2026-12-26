@@ -46,10 +46,10 @@ See [idiomatic-rust.md](idiomatic-rust.md) §3.
 | `Position`, `Limits` | `&`, read-only for the search's duration | cloned into each worker at the start |
 | `Network`, `TableRegistry` | `Arc`, read-only | nothing writes the weights or the table index during a search |
 
-Nothing else crosses a thread boundary. The one lock in the engine crate is
-`TbTable::load_lock` in `platform/syzygy/table.rs`, which serialises a tablebase file's
-one-time load so two threads probing it at once do not both read it; the search takes no
-other.
+Nothing else crosses a thread boundary, and the search takes no lock. The one place a search
+thread can wait is a tablebase file's one-time load: `TbTable::loaded` in
+`platform/syzygy/table.rs` holds it in a `OnceLock`, so of two threads that probe the table at
+once one reads the file and the other waits.
 
 ## The threads vote
 

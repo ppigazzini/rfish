@@ -722,7 +722,7 @@ mod tests {
         for _ in 0..4 * 4 {
             dtz.extend_from_slice(&[2, 3, 6]); // one map per outcome per file
         }
-        dtz.resize(128, 0);
+        dtz.resize(144, 0);
 
         let scratch = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .ancestors()

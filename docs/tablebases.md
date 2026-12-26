@@ -322,7 +322,14 @@ bad index is a bounds check, and a bounds check is a process that exits — a de
 reachable from a downloaded file. Upstream bounds the same reads at load (`fits` in
 `tbprobe.cpp`, 5fd945367) and, on a table it refuses, prints `Corrupted table in file` and
 exits the process; where a check is missing there the corrupt byte is undefined behaviour
-rather than a panic. rfish answers a refused table as absent instead.
+rather than a panic.
+
+**A refused table stops the engine.** The user named the directory, so rfish prints
+`info string Corrupt tablebase file` with the file's name on standard error and exits 1
+(`TbTable::refuse`), where playing on would hide that the engine is not using what it was
+given. That covers a length the format cannot have, a bad magic, and a header or body the
+parse refuses. A file that is not there is not an error: the probe answers `Fail` and the
+search carries on.
 
 `platform::syzygy::fuzz` mutates a **real** table's bytes, writes them to a `.rtbw`/`.rtbz`,
 and probes through discovery, the magic and size checks, the group set-up, the index
@@ -344,8 +351,8 @@ upstream on every differential probe:
 Two different fixes, chosen by **where the error can still be reported**:
 
 - **At parse time, refuse.** `set_sizes` returns `Option`, so a table with an impossible
-  shift, an inverted symbol-length range or a btree that does not close is rejected and the
-  probe answers as if the file were absent. That is a correct answer.
+  shift, an inverted symbol-length range or a btree that does not close is rejected, and the
+  engine stops on it by name.
 - **At decode time, clamp.** `decompress` returns a plain `i32` with nowhere to report a
   failure, so the block walk, the code-length search, the bit window and the tree descent are
   bounded and a corrupt file yields a wrong verdict rather than a dead engine.
@@ -361,7 +368,8 @@ None of them bounds what comes back out. `decompress` returns `min_sym_len` verb
 single-value path — a raw header byte — so a stored 255 leaves `map_score` as a WDL score of
 253, and no index was ever out of range on the way. A WDL file holds five outcomes, so
 [`Wdl::from_stored`](../crates/rfish-engine/src/platform/syzygy/probe.rs) refuses anything
-else and the probe answers `Fail`, exactly as it does for a table that is not there.
+else and the probe answers `Fail`, exactly as it does for a table that is not there: the
+probe has met one bad value there, not a file it can refuse.
 
 - **At conversion time, make the domain unrepresentable.** `Wdl` is a five-valued enum with
   one fallible constructor and no other way in, so the check cannot be forgotten by a
@@ -387,8 +395,7 @@ square the loop never wrote. One flipped nibble in a downloaded `KPvK.rtbw` reac
 is `0x11`, and `0x99` is the same pawn the other way round. `TbTable::piece_lists` therefore
 checks the exact piece code, and the colour it expects comes from the **material** — the
 enumeration the filename implies, which is where `pawn_count` takes its ordering from — rather
-than from another byte of the same file. A file that disagrees is refused at load, where the
-answer can still be "no table".
+than from another byte of the same file. A file that disagrees is refused at load.
 
 **A bound stated against the wrong quantity is not a weaker bound, it is an absent one.** A
 type check reads as if it covers `pieces[0]` and covers one bit of it, and a fuzz lane stays
@@ -417,7 +424,7 @@ one `Reach` in `fuzz.rs` warns about: `parsed` and `answered` exactly equal.
 
 | gate | what it proves here | owned by |
 |---|---|---|
-| `tb` | rfish's WDL verdict and DTZ distance, and the state each probe left, equal a pristine upstream build's, position by position | this page |
+| `tb` | rfish's WDL verdict and DTZ distance, and the state each probe left, equal a pristine upstream build's, position by position; and a table the engine cannot use stops it, by name, with exit 1 | this page |
 | `fuzz` | mutated table bytes reach no panic — the only input here that no part of the process vouches for | [tooling-ci.md](tooling-ci.md) |
 | `perf-budget` with `--syzygy` | what the prober COSTS: the bench list never enters it, so this is the only workload that measures this zone at all | [performance.md](performance.md) |
 

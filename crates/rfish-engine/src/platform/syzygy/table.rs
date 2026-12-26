@@ -7,7 +7,7 @@
 //!
 //! Golden: `Stockfish/src/syzygy/tbprobe.cpp` — `TBTable`, `set`, `set_dtz_map`.
 
-use std::sync::{Mutex, OnceLock};
+use std::sync::OnceLock;
 
 use crate::board::types::{Color, MaterialKey, Piece, PieceType, Square};
 use crate::board::zobrist;
@@ -114,11 +114,9 @@ pub struct TbTable {
     pub lead_color: Color,
     /// Where the file lives.
     pub path: std::path::PathBuf,
-    /// The file's bytes and parsed layout, read on first probe.
+    /// The file's bytes and parsed layout, read on first probe. Of two threads that probe the
+    /// table at once, one reads the file and the other waits for it.
     loaded: OnceLock<Option<Loaded>>,
-    /// Serialises the one-time load, so two threads probing the same table at once do not
-    /// both read the file.
-    load_lock: Mutex<()>,
 }
 
 impl std::fmt::Debug for TbTable {
@@ -188,28 +186,53 @@ impl TbTable {
             lead_color,
             path,
             loaded: OnceLock::new(),
-            load_lock: Mutex::new(()),
         })
     }
 
     /// The table's contents, reading the file on the first call.
     ///
-    /// Returns `None` when the file is missing or corrupt — a probe then reports failure
-    /// and the search carries on without tablebases, which is the only safe response to a
-    /// table nobody can read.
+    /// Returns `None` when the file is gone, and stops the engine on one that is corrupt: see
+    /// [`TbTable::refuse`].
     pub fn loaded(&self) -> Option<&Loaded> {
-        if let Some(slot) = self.loaded.get() {
-            return slot.as_ref();
+        self.loaded.get().unwrap_or_else(|| self.load()).as_ref()
+    }
+
+    /// Read the file for [`TbTable::loaded`], once. Keep it out of line: inlined, it takes
+    /// registers from the decoder, which runs at every probe.
+    #[cold]
+    #[inline(never)]
+    #[expect(clippy::ref_option, reason = "converted here, every probe pays for the join")]
+    fn load(&self) -> &Option<Loaded> {
+        self.loaded.get_or_init(|| self.read().or_else(|| self.refuse()))
+    }
+
+    /// Stop the engine on a file it cannot use, or answer `None` for one that is gone.
+    ///
+    /// The user named the directory the file came from, so a search that played on without it
+    /// would hide that the engine is not using what it was given. Upstream stops on the same
+    /// files (`tbprobe.cpp`, `TBFile::map`).
+    #[cold]
+    fn refuse(&self) -> Option<Loaded> {
+        if self.path.exists() {
+            eprintln!("info string Corrupt tablebase file {}", self.path.display());
+            std::process::exit(1);
         }
-        let _guard = self.load_lock.lock().ok()?;
-        let _ = self.loaded.set(self.read());
-        self.loaded.get().and_then(Option::as_ref)
+        None
+    }
+
+    /// True when the parse takes the file, for a caller that has to outlive a corrupt one.
+    #[cfg(test)]
+    pub fn parses(&self) -> bool {
+        self.read().is_some()
     }
 
     /// Read and parse the file.
+    ///
+    /// The data sections are 64-byte aligned from a 16-byte header, so any other length is a
+    /// file cut short or padded.
     fn read(&self) -> Option<Loaded> {
         let bytes = std::fs::read(&self.path).ok()?;
-        if bytes.len() < 5 || bytes[..4] != self.kind.magic() {
+        if bytes.len() % 64 != 16 || bytes[..4] != self.kind.magic() {
             return None;
         }
         self.parse(bytes)

@@ -20,6 +20,7 @@
 //! PARSES is the point: a random blob dies at the magic number and never reaches the decoder.
 
 use super::TableRegistry;
+use super::table::TbTable;
 use crate::board::position::Position;
 
 /// The workspace root, from this crate's manifest rather than the working directory.
@@ -102,6 +103,7 @@ struct Reach {
 /// A rejected file is a PASS: refusing a corrupt table is the correct answer, and the
 /// property under test is only that the refusal is a refusal rather than a panic. Which is
 /// exactly why the refusals must be counted separately from the answers — see [`Reach`].
+/// A refused table is not probed: the probe would stop the process, as it stops the engine.
 fn one_round(rng: &mut Rng, dir: &std::path::Path, source: &std::path::Path) -> Option<Reach> {
     let mut bytes = std::fs::read(source).ok()?;
     if bytes.len() < 16 {
@@ -120,8 +122,8 @@ fn one_round(rng: &mut Rng, dir: &std::path::Path, source: &std::path::Path) -> 
     // Occasionally truncate as well: a short file is the other shape a mirror produces, and
     // it exercises every length check the decoder makes rather than the value checks.
     if rng.next().is_multiple_of(4) {
-        let keep = 16 + (rng.next() as usize % bytes.len().saturating_sub(16).max(1));
-        bytes.truncate(keep.min(bytes.len()));
+        // To a length the size check accepts, or the round proves only that check.
+        bytes.truncate(16 + 64 * (rng.next() as usize % (bytes.len() / 64).max(1)));
     }
 
     let target = dir.join(format!("{stem}.{ext}"));
@@ -137,22 +139,20 @@ fn one_round(rng: &mut Rng, dir: &std::path::Path, source: &std::path::Path) -> 
     let registry = TableRegistry::discover(&dir.to_string_lossy());
     let fen = SEEDS.iter().find(|(s, _)| *s == stem).map_or(SEEDS[0].1, |(_, f)| f);
     let pos = Position::from_fen(fen, false).ok()?;
-    // Both probes: WDL and DTZ read different tables and different decoder paths.
-    let answered = registry.probe_wdl(&pos).is_ok()
-        | registry.probe_dtz(&pos).is_ok()
-        | registry.root_probe_wdl(&pos, crate::platform::syzygy::Rule50::Apply).is_some();
 
-    // Ask the registry what the round reached, rather than inferring it from the probes: a
-    // probe reports one `Fail` whether the parse refused the file or the decoder ran and
-    // declined to answer, and those are the two rates that must not be added together. The
-    // probes above have already forced the load, so this reads the cached verdict.
+    // Ask the registry whether the parse took the file, before any probe can stop on it.
     // The MUTATED file's parse, not its untouched partner's: counting the partner would
     // credit a refused DTZ file with the WDL file's success.
     let dtz = ext == "rtbz";
     let parsed = registry.tables.iter().any(|(wdl, dtz_table)| {
         let mutated = if dtz { dtz_table } else { wdl };
-        mutated.as_ref().is_some_and(|t| t.loaded().is_some())
+        mutated.as_ref().is_some_and(TbTable::parses)
     });
+    // Both probes: WDL and DTZ read different tables and different decoder paths.
+    let answered = parsed
+        && (registry.probe_wdl(&pos).is_ok()
+            | registry.probe_dtz(&pos).is_ok()
+            | registry.root_probe_wdl(&pos, crate::platform::syzygy::Rule50::Apply).is_some());
     Some(Reach { parsed, dtz, answered })
 }
 

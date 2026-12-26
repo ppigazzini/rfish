@@ -891,6 +891,14 @@ const MUTANTS: &[Mutant] = &[
         gate: "nnue-check",
     },
     Mutant {
+        // The refusal is still printed, so what goes is the stop.
+        label: "a corrupt tablebase no longer stops the engine",
+        file: "crates/rfish-engine/src/platform/syzygy/table.rs",
+        find: "            std::process::exit(1);\n",
+        replace: "",
+        gate: "tb",
+    },
+    Mutant {
         // The list a gate computes and a page writes down. The page said, directly under its
         // own copy, that a list which drifts reads exactly like one that has not — and it had
         // drifted by three entries with nothing to catch it.

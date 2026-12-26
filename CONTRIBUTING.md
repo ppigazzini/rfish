@@ -65,7 +65,7 @@ owns — this table is not checked against it:
 | `golden` | the UCI case outputs match `tools/*.golden` |
 | `golden-audit` | every golden is what UPSTREAM produces, not merely what rfish produces |
 | `nnue-check` | the network's raw output equals a pristine upstream build's, position by position |
-| `tb` | Syzygy discovery finds the tables, an empty path changes nothing, and the WDL and DTZ answers equal a pristine upstream build's |
+| `tb` | Syzygy discovery finds the tables, an empty path changes nothing, a corrupt table stops the engine, and the WDL and DTZ answers equal a pristine upstream build's |
 | `signature` | `bench` reproduces `tools/signature.golden` |
 
 A gate whose **tool** is missing reports SKIPPED and exits **2**, never 0. So does a step

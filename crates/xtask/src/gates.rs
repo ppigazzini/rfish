@@ -1570,6 +1570,10 @@ pub(crate) fn tb() -> Result<Outcome, String> {
         return Ok(Outcome::Fail(format!("discovery in {dirs} did not report `{want}`")));
     }
 
+    if let Err(why) = stops_on_bad_tables(&engine)? {
+        return Ok(Outcome::Fail(why));
+    }
+
     let Some(oracle) = find_oracle() else {
         println!("tb: discovery green; the differential half needs an upstream build");
         return Ok(Outcome::Skipped(
@@ -1633,6 +1637,85 @@ pub(crate) fn tb() -> Result<Outcome, String> {
         if narrowed { " -- NARROWED, see above" } else { "" }
     );
     Ok(Outcome::check(failures.is_empty(), format!("{} tablebase mismatches", failures.len())))
+}
+
+/// Whether the engine stops, with the file's name and exit 1, on a table it cannot use.
+///
+/// Standard input stays OPEN until the engine has gone, so a status of 1 is the refusal and
+/// not the end of the script. The untouched table comes first: it has to play, or an engine
+/// that stops on every table would pass. The inner `Err` is the property failing.
+fn stops_on_bad_tables(engine: &std::path::Path) -> Result<Result<(), String>, String> {
+    // At the root, and one capture away: there a search thread is the one to open the table.
+    const ROOT: &str = "8/8/8/4k3/8/8/8/K6Q w - - 0 1";
+    const CAPTURE: &str = "8/8/8/8/8/2k5/1r6/K6Q w - - 0 1";
+    type Damage = fn(&mut Vec<u8>);
+    let cases: [(&str, &str, &str, Damage); 7] = [
+        ("untouched", "rtbw", ROOT, |_| {}),
+        ("a bad magic", "rtbw", ROOT, |b| b[0] ^= 0xFF),
+        ("a header for other material", "rtbw", ROOT, |b| b[4] ^= 0xFF),
+        ("cut by a byte", "rtbw", ROOT, |b| b.truncate(b.len() - 1)),
+        ("empty", "rtbw", ROOT, Vec::clear),
+        ("a bad DTZ magic", "rtbz", ROOT, |b| b[0] ^= 0xFF),
+        ("met by a search thread", "rtbw", CAPTURE, |b| b[0] ^= 0xFF),
+    ];
+    let source = TB_SETS[0].path();
+    let dir = workspace_root().join("target/tb-bad");
+    std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    for (label, ext, fen, damage) in cases {
+        for e in ["rtbw", "rtbz"] {
+            let name = format!("KQvK.{e}");
+            let mut bytes =
+                std::fs::read(source.join(&name)).map_err(|e| format!("{name}: {e}"))?;
+            if e == ext {
+                damage(&mut bytes);
+            }
+            std::fs::write(dir.join(&name), bytes).map_err(|e| format!("{name}: {e}"))?;
+        }
+        let mut child = Command::new(engine)
+            .current_dir(crate::resources_dir())
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .map_err(|e| format!("{}: {e}", engine.display()))?;
+        let mut stdin = child.stdin.take().ok_or("the engine has no standard input")?;
+        let script = format!(
+            "setoption name SyzygyPath value {}\nposition fen {fen}\ngo depth 6\n",
+            dir.display()
+        );
+        // An engine that has already stopped closes the pipe; its status is what is read.
+        let _ = std::io::Write::write_all(&mut stdin, script.as_bytes());
+        let bad = label != "untouched";
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        if bad {
+            while child.try_wait().map_err(|e| e.to_string())?.is_none() {
+                if std::time::Instant::now() >= deadline {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Ok(Err(format!("{label}: the engine did not stop on the table")));
+                }
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+        } else {
+            let _ = std::io::Write::write_all(&mut stdin, b"quit\n");
+        }
+        drop(stdin);
+        let out = child.wait_with_output().map_err(|e| e.to_string())?;
+        let said = String::from_utf8_lossy(&out.stderr);
+        let named = said.contains(&format!(
+            "Corrupt tablebase file {}",
+            dir.join(format!("KQvK.{ext}")).display()
+        ));
+        let moved = String::from_utf8_lossy(&out.stdout).contains("bestmove");
+        if named != bad || moved == bad || out.status.code() != Some(i32::from(bad)) {
+            return Ok(Err(format!(
+                "{label}: exit {:?}, named {named}, bestmove {moved}",
+                out.status.code()
+            )));
+        }
+    }
+    println!("tb: {} bad tables stop the engine, and the untouched one plays", cases.len() - 1);
+    Ok(Ok(()))
 }
 
 /// The WDL and DTZ lines an engine's `d` output reported, in order, whole.
