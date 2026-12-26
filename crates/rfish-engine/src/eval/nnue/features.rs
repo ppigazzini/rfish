@@ -439,41 +439,23 @@ fn pseudo_attacks(pc: Piece, from: Square) -> Bitboard {
     }
 }
 
-/// Everything derived from the empty-board attack sets, built once.
+/// Everything a threat index reads, built once from the empty-board attack sets.
 struct ThreatTables {
-    /// One block per attacker, holding EVERYTHING a threat index reads for it.
+    /// By [`DirtyThreat::attack`]: the destination's slot within the attacker's block, which is
+    /// how many attack slots every earlier origin used PLUS the destination's rank within this
+    /// origin's empty-board attack set. The top bit holds `from < to`, the column of `pair`.
     ///
-    /// The two tables were separately based — one a boxed array, one inline — so an index
-    /// computed two bases and loaded from two allocations. ../mcfish's `ThreatIndexBlocks`
-    /// colocates them behind a single per-attacker base and measured −1.16% for it; this is
-    /// that. The block is a whole number of cache lines (8320 bytes = 130), so the
-    /// alignment carries forward to every attacker's rows rather than stopping at the first.
-    blocks: Box<[ThreatBlock; PIECE_NB]>,
+    /// One plane serves both colours of a piece type. Only a pawn's attack set depends on its
+    /// colour, and there a white pawn's destinations lie above the origin and a black one's
+    /// below, so the two halves share the plane too.
+    attack: [u16; 8 * SQUARE_NB * SQUARE_NB],
+    /// By [`DirtyThreat::pair`], then `from < to`: the class base, or [`THREAT_DIMENSIONS`]
+    /// when the pair is not encoded, which the caller drops.
+    pair: [[u32; 2]; PIECE_NB * PIECE_NB],
 }
 
-/// Everything one attacker contributes to a threat index, behind one base.
-#[repr(C, align(64))]
-#[derive(Clone)]
-struct ThreatBlock {
-    /// For each attacked piece and whether `from < to`, the class base — or
-    /// [`THREAT_DIMENSIONS`] when the pair is not encoded, which the caller drops.
-    class_base: [[u32; 2]; PIECE_NB],
-    /// For each origin and destination, the destination's slot within this attacker's
-    /// block: how many attack slots every earlier origin used, PLUS the destination's rank
-    /// within this origin's empty-board attack set.
-    ///
-    /// The two were separate tables, and a threat index added one to the other at every
-    /// lookup. They are constants of each other, so they are summed once here instead.
-    /// ../zfish 07616a62 made the same merge. `u16` holds it comfortably: the largest sum
-    /// is a queen's, around 1400 against a ceiling of 65535, and the builder asserts it
-    /// rather than trusting the arithmetic.
-    slot: [[u16; SQUARE_NB]; SQUARE_NB],
-}
-
-const _: () = assert!(
-    size_of::<ThreatBlock>().is_multiple_of(64),
-    "the block stride must carry the alignment forward to every attacker"
-);
+/// Where an attack entry holds `from < to`, above its fifteen-bit slot.
+const LESS_SHIFT: u32 = 15;
 
 /// The pieces the tables are built for, in the order that decides their cumulative offsets.
 /// The twelve COLOURED pieces, for the threat cross-product.
@@ -496,15 +478,10 @@ const COLOURED_PIECES: [Piece; 12] = [
 ];
 
 impl ThreatTables {
+    #[expect(clippy::large_stack_arrays, reason = "built once, into a static")]
     fn build() -> ThreatTables {
-        let mut blocks = vec![
-            ThreatBlock {
-                class_base: [[0u32; 2]; PIECE_NB],
-                slot: [[0u16; SQUARE_NB]; SQUARE_NB],
-            };
-            PIECE_NB
-        ]
-        .into_boxed_slice();
+        let mut attack = [0u16; 8 * SQUARE_NB * SQUARE_NB];
+        let mut pair = [[THREAT_DIMENSIONS; 2]; PIECE_NB * PIECE_NB];
         // Per piece: how many attack slots it uses in total, and where its block starts.
         let mut slots_per_piece = [0u32; PIECE_NB];
         let mut block_start = [0u32; PIECE_NB];
@@ -520,8 +497,15 @@ impl ThreatTables {
                     // origin's own base is what every earlier origin already used.
                     let below = Bitboard::from_bits((1u64 << to.index()) - 1);
                     let rank = (attacks & below).count();
-                    let combined = u16::try_from(used + rank).expect("a threat slot fits u16");
-                    blocks[i].slot[from.index()][to.index()] = combined;
+                    let slot = u16::try_from(used + rank).expect("a threat slot fits u16");
+                    assert!(slot >> LESS_SHIFT == 0, "a threat slot leaves the top bit free");
+                    let less = from.index() < to.index();
+                    // A pawn's plane takes each colour's own half.
+                    if pc.piece_type() == PieceType::Pawn && less != (pc.color() == Color::White) {
+                        continue;
+                    }
+                    let at = DirtyThreat::new(false, pc, Piece::NONE, from, to).attack();
+                    attack[at] = slot | (u16::from(less) << LESS_SHIFT);
                 }
                 // A pawn on the first or last rank cannot exist, so it contributes nothing
                 // and its slots are not reserved.
@@ -556,18 +540,23 @@ impl ThreatTables {
                         + class.max(0) as u32)
                         * slots_per_piece[a];
 
-                blocks[a].class_base[d][0] = if excluded { THREAT_DIMENSIONS } else { base };
-                blocks[a].class_base[d][1] =
-                    if excluded || semi_excluded { THREAT_DIMENSIONS } else { base };
+                let row = &mut pair[d * PIECE_NB + a];
+                row[0] = if excluded { THREAT_DIMENSIONS } else { base };
+                row[1] = if excluded || semi_excluded { THREAT_DIMENSIONS } else { base };
             }
         }
 
-        match blocks.try_into() {
-            Ok(blocks) => ThreatTables { blocks },
-            // Built with exactly PIECE_NB blocks, so this cannot fail. A match rather than
-            // `expect`, because the error type is the boxed slice itself.
-            Err(_) => unreachable!("the vec was built with exactly PIECE_NB blocks"),
-        }
+        ThreatTables { attack, pair }
+    }
+
+    /// The feature index of a record already turned to its perspective, or a value at or past
+    /// [`THREAT_DIMENSIONS`] for a pair the network does not encode.
+    ///
+    /// Both subscripts are masked inside their tables, so neither load carries a bounds check.
+    #[inline(always)]
+    fn index(&self, seen: DirtyThreat) -> u32 {
+        let entry = u32::from(self.attack[seen.attack()]);
+        self.pair[seen.pair()][(entry >> LESS_SHIFT) as usize] + (entry & ((1 << LESS_SHIFT) - 1))
     }
 }
 
@@ -587,44 +576,17 @@ pub fn threat_index(
     attacked: Piece,
     ksq: Square,
 ) -> TpIndex {
-    let orientation = ORIENT[ksq.index()] ^ (56 * perspective as u8);
-    // Swapping the colour bit turns "White's threat" into "our threat" for either side.
-    let swap = 8 * perspective as u8;
-    TpIndex::threat(threat_index_oriented(
-        &THREATS,
-        orientation,
-        swap,
-        attacker,
-        from,
-        to,
-        attacked,
-    ))
+    let record = DirtyThreat::new(false, attacker, attacked, from, to);
+    TpIndex::threat(THREATS.index(record.seen(threat_view(perspective, ksq))))
 }
 
-/// [`threat_index`] with the table borrow, the orientation and the colour swap already
-/// resolved.
+/// The mask that turns a threat record to `perspective`'s view, its king standing on `ksq`.
 ///
-/// All three are fixed for a whole record list. Left inside, the `THREATS` deref costs a
-/// `LazyLock` state load and a branch per record, and the orientation costs a table lookup —
-/// per record, for a value the king square alone decides.
+/// Fixed for a whole record list, as the `THREATS` borrow is: left inside the loop, the borrow
+/// costs a `LazyLock` state load and a branch per record.
 #[inline]
-fn threat_index_oriented(
-    t: &ThreatTables,
-    orientation: u8,
-    swap: u8,
-    attacker: Piece,
-    from: Square,
-    to: Square,
-    attacked: Piece,
-) -> u32 {
-    let from_o = (from.raw() ^ orientation) as usize;
-    let to_o = (to.raw() ^ orientation) as usize;
-    let attacker_o = (attacker.raw() ^ swap) as usize;
-    let attacked_o = (attacked.raw() ^ swap) as usize;
-
-    // One base, two loads: mcfish's `nnue_full_make_index` shape.
-    let block = &t.blocks[attacker_o];
-    block.class_base[attacked_o][usize::from(from_o < to_o)] + u32::from(block.slot[from_o][to_o])
+fn threat_view(perspective: Color, ksq: Square) -> u32 {
+    DirtyThreat::view(ORIENT[ksq.index()] ^ (56 * perspective as u8), 8 * perspective as u8)
 }
 
 /// Every active threat feature, for one perspective.
@@ -644,15 +606,14 @@ pub fn threat_active(pos: &Position, wanted: [bool; COLOR_NB], out: &mut [Vec<Tp
     // That also drops the old "own colour first" iteration order, which existed to match
     // upstream's index stream. Nothing depends on it here: the sets are sorted before they
     // are diffed, and rfish has no 256-entry cap for an order to decide the contents of.
-    // The table borrow, the orientation and the colour swap depend only on the perspective
-    // and its king square, so resolve both perspectives' before the scan rather than inside
-    // it.
+    // The table borrow and the view depend only on the perspective and its king square, so
+    // resolve both perspectives' before the scan rather than inside it.
     let t = &*THREATS;
-    let orientation = [ORIENT[ksq[0].index()], ORIENT[ksq[1].index()] ^ 0b11_1000];
-    let swap = [0u8, 8u8];
+    let view = [threat_view(Color::White, ksq[0]), threat_view(Color::Black, ksq[1])];
 
     macro_rules! emit {
         ($attacker:expr, $from:expr, $to:expr, $attacked:expr) => {{
+            let record = DirtyThreat::new(false, $attacker, $attacked, $from, $to);
             for i in 0..COLOR_NB {
                 // The SCAN is shared -- which square attacks which is a fact about the
                 // position -- but the INDEX is not, and a set nobody is going to read costs
@@ -662,15 +623,7 @@ pub fn threat_active(pos: &Position, wanted: [bool; COLOR_NB], out: &mut [Vec<Tp
                 if !wanted[i] {
                     continue;
                 }
-                let index = threat_index_oriented(
-                    t,
-                    orientation[i],
-                    swap[i],
-                    $attacker,
-                    $from,
-                    $to,
-                    $attacked,
-                );
+                let index = t.index(record.seen(view[i]));
                 if index < THREAT_DIMENSIONS {
                     out[i].push(TpIndex::threat(index));
                 }
@@ -910,18 +863,9 @@ pub fn threat_delta(
     subs: &mut Vec<TpIndex>,
 ) {
     let t = &*THREATS;
-    let orientation = ORIENT[ksq.index()] ^ (56 * perspective as u8);
-    let swap = 8 * perspective as u8;
+    let view = threat_view(perspective, ksq);
     for dt in dts {
-        let index = threat_index_oriented(
-            t,
-            orientation,
-            swap,
-            dt.attacker(),
-            dt.from(),
-            dt.to(),
-            dt.attacked(),
-        );
+        let index = t.index(dt.seen(view));
         if index >= THREAT_DIMENSIONS {
             continue;
         }

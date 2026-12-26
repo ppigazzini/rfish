@@ -23,26 +23,47 @@ use crate::board::types::{Piece, PieceType, Square};
 
 /// One threat feature that a placement adds or removes.
 ///
-/// Packed into a `u32` the way `../zfish` packs it, because the list is written on the
-/// `do_move` path and read on the accumulator path and nothing in between inspects a field.
+/// Packed into a `u32` in the order the threat tables are indexed, because the list is written
+/// on the `do_move` path and read on the accumulator path and nothing in between inspects a
+/// field: attacked square in bits 0-5, attacker's square 6-11, attacker 12-15, attacked piece
+/// 16-19, add flag 31.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(transparent)]
 pub struct DirtyThreat(u32);
 
 impl DirtyThreat {
     const ADD_SHIFT: u32 = 31;
-    const ATTACKER_SHIFT: u32 = 20;
     const ATTACKED_SHIFT: u32 = 16;
-    const TO_SHIFT: u32 = 8;
+    const ATTACKER_SHIFT: u32 = 12;
+    const FROM_SHIFT: u32 = 6;
 
-    fn new(add: bool, attacker: Piece, attacked: Piece, from: Square, to: Square) -> DirtyThreat {
+    pub(crate) fn new(
+        add: bool,
+        attacker: Piece,
+        attacked: Piece,
+        from: Square,
+        to: Square,
+    ) -> DirtyThreat {
         DirtyThreat(
             (u32::from(add) << Self::ADD_SHIFT)
-                | (u32::from(attacker.raw()) << Self::ATTACKER_SHIFT)
                 | (u32::from(attacked.raw()) << Self::ATTACKED_SHIFT)
-                | (u32::from(to.raw()) << Self::TO_SHIFT)
-                | u32::from(from.raw()),
+                | (u32::from(attacker.raw()) << Self::ATTACKER_SHIFT)
+                | (u32::from(from.raw()) << Self::FROM_SHIFT)
+                | u32::from(to.raw()),
         )
+    }
+
+    /// The mask that turns every record of a list to one perspective's view: `orientation`
+    /// flips both squares and `swap` flips the colour bit of both pieces.
+    pub(crate) fn view(orientation: u8, swap: u8) -> u32 {
+        let squares = u32::from(orientation) * (1 + (1 << Self::FROM_SHIFT));
+        let pieces = u32::from(swap) * ((1 << Self::ATTACKER_SHIFT) + (1 << Self::ATTACKED_SHIFT));
+        squares | pieces
+    }
+
+    /// This record seen through a [`DirtyThreat::view`] mask.
+    pub(crate) fn seen(self, view: u32) -> DirtyThreat {
+        DirtyThreat(self.0 ^ view)
     }
 
     /// True when the placement CREATES this threat, false when it destroys one.
@@ -66,13 +87,24 @@ impl DirtyThreat {
     /// The square the attacker stands on.
     #[must_use]
     pub fn from(self) -> Square {
-        Square::new((self.0 & 0x3F) as usize)
+        Square::new(((self.0 >> Self::FROM_SHIFT) & 0x3F) as usize)
     }
 
     /// The square the threatened piece stands on.
     #[must_use]
     pub fn to(self) -> Square {
-        Square::new(((self.0 >> Self::TO_SHIFT) & 0x3F) as usize)
+        Square::new((self.0 & 0x3F) as usize)
+    }
+
+    /// The attacker's type, its square and the attacked square as one number, which is the
+    /// record's low fifteen bits.
+    pub(crate) fn attack(self) -> usize {
+        (self.0 & 0x7FFF) as usize
+    }
+
+    /// The attacked piece and the attacker as one number, which is the byte above the squares.
+    pub(crate) fn pair(self) -> usize {
+        ((self.0 >> Self::ATTACKER_SHIFT) & 0xFF) as usize
     }
 }
 

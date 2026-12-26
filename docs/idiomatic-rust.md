@@ -1024,16 +1024,21 @@ a kernel, check what the kernel is being FED.**
 
 ### 17.2 Colocate what one lookup reads behind one base
 
-**A lookup that combines two tables under one key is one table.** A threat index adds a class
-base to a slot number; held in separately based tables it computes two bases and touches two
-allocations. `ThreatBlock` carries both for one attacker, so the lookup is one base and two
-loads: **−7.7M**.
+**A lookup that combines two tables under one key is one table, and the key decides what the
+lookup costs.** A threat index adds a class base to a slot number. Held in separately based
+tables it computes two bases and touches two allocations; one block per attacker, holding
+both, was **−7.7M** (../mcfish's `ThreatIndexBlocks`, after ../zfish 07616a62 summed
+`Offsets[from] + IndexLut2[from][to]` into one slot).
 
-Both siblings found half of this. Sum the entries at build time where they are constants of
-each other — `slot` is the pre-summed `Offsets[from] + IndexLut2[from][to]`, after ../zfish
-07616a62 — and colocate them behind one base where they are not, which is ../mcfish's
-`ThreatIndexBlocks` and `nnue_full_make_index`, measured there at −1.16%. Taking the second
-half after the first is why this reads smaller here than there.
+**Then let the record BE the key.** `DirtyThreat` packs a threat as the two tables are indexed:
+the attacked square, the attacker's square and the attacker's type are its low fifteen bits,
+and the two pieces are the byte above them. One XOR turns a whole record to a perspective, two
+masks give the two subscripts, and the slot carries `from < to` in its top bit, so nothing
+unpacks four fields to pack them again. Both subscripts are masked inside their tables, so safe
+Rust drops the bounds checks with no `unsafe` and no assertion. One plane serves both colours of
+a piece type, because only a pawn's attack set depends on its colour and the two colours fill
+different halves of it. This is **−0.4995%** at sse41, **−0.8951%** at avx2 and **−1.0870%** at
+avx512icl over `bench 16 1 13`, startup included. The layout is ../Stockfish's `refish` branch's.
 
 The king-piece set took the first half from upstream's own bf4505968: the piece base, the king
 bucket and the mirror fold into one `u16` row per perspective and king square, so an index is
