@@ -922,8 +922,10 @@ impl SearchWorker {
         // `/ 512` would carry the round-toward-zero correction. Dividing at `u32` is the
         // same quotient for a non-negative dividend and is the shift alone.
         debug_assert!(scale >= 0, "the reduction table is a scaled logarithm, never negative");
-        let improving_term = (i32::from(!improving) * scale * 193) as u32 / 512;
-        scale + improving_term as i32 + 961
+        // The whole sum in 512ths before one shift: `x + x * 193 / 512` is `x * 705 / 512` for
+        // a whole x.
+        let widened = if improving { scale * 512 } else { scale * 705 };
+        ((widened + 961 * 512) as u32 / 512) as i32
     }
 
     /// True when `mv` walks a piece back and forth without progress.
