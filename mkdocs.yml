@@ -129,6 +129,6 @@ plugins:
         Tooling and CI:
           - tooling-ci.md: "`cargo xtask`, the gates and CI — the instruments that say whether the engine is RIGHT"
         Reference:
-          - references.md: "upstream, Rust and UCI sources this port is checked against"
+          - references.md: "upstream, Rust, architecture, measurement, CI and UCI sources this port is checked against"
           - writing.md: "how to write a comment and a doc page here"
           - glossary.md: "the words this set uses without stopping to define them"

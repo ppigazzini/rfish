@@ -14,8 +14,11 @@ something here or to the live tree.
   `sync-status` is the exception: it compares the checkout's `HEAD` with the pin, so a branch
   that does not contain the pin is red there, and one that does lists its own commits as the
   upstream worklist.
-- **The Stockfish wiki** — <https://official-stockfish.github.io/docs/stockfish-wiki/>.
+- **The Stockfish wiki** — <https://official-stockfish.github.io/docs/stockfish-wiki/Home.html>.
   Authoritative for UCI option semantics, `bench` conventions and the NNUE file format.
+- **Stockfish 19** — <https://stockfishchess.org/blog/2026/stockfish-19/>. The release where
+  the pawn-pair features arrived and the secondary net went;
+  [engine-eval.md](engine-eval.md) describes the network at the pin.
 - **Fishtest** — <https://tests.stockfishchess.org>. Where a strength claim is settled, and
   where the networks are published.
 
@@ -414,6 +417,33 @@ in it.
 - **The Cargo book, on profiles** — <https://doc.rust-lang.org/cargo/reference/profiles.html>.
 - **`cargo xtask`** — <https://github.com/matklad/cargo-xtask>. The pattern, not a
   dependency.
+- **Release notes** — <https://doc.rust-lang.org/releases.html>. Read before the dated nightly
+  moves: a stabilisation can make a refused construct reachable, and a changed lint can turn a
+  gate red.
+- **`std::simd`** — <https://doc.rust-lang.org/nightly/std/simd/index.html>, and its tracking
+  issue — <https://github.com/rust-lang/rust/issues/86656>. The one nightly feature taken; the
+  issue is where its stabilisation, and so the end of the nightly pin, would show.
+- **`#[target_feature]`** —
+  <https://doc.rust-lang.org/reference/attributes/codegen.html#the-target_feature-attribute>.
+  Which callers may enter such a function without `unsafe`, the rule that keeps `std::arch` out.
+- **The Rust Performance Book** — <https://nnethercote.github.io/perf-book/>.
+  [idiomatic-rust.md](idiomatic-rust.md) names the chapters it rests on.
+
+## Architecture
+
+Background for [architecture.md](architecture.md).
+
+- **Parnas, "On the Criteria To Be Used in Decomposing Systems into Modules", 1972** —
+  <https://doi.org/10.1145/361598.361623>. A module is a decision hidden from the rest, not a
+  step of the program. The engine crate hides one: which host it runs in.
+- **Lakos, *Large-Scale C++ Software Design* (1996) and *Large-Scale C++ Volume I* (2019)**.
+  Physical design: a dependency is what the build sees. Here the crate graph states it, so the
+  compiler refuses what the C ports need a link check for.
+- **Seemann, "Composition Root"** — <https://blog.ploeh.dk/2011/07/28/CompositionRoot/>. One
+  place that may name every implementation and that nothing names, which is the shell crate's
+  `main.rs`.
+- **Kladov, "ARCHITECTURE.md"** — <https://matklad.github.io/2021/02/06/ARCHITECTURE.md.html>. A
+  map answering where a thing lives, holding only what seldom changes.
 
 ## The machine
 
@@ -454,6 +484,51 @@ stands — a figure read from a table is still not a measurement of this binary.
   performance-counter harness is C++ over a kernel driver — an instrument to run beside the
   engine if it is ever tried, not something the tree can take.
 
+- **uops.info** — <https://uops.info/>. Measured latency, throughput and port use, searched by
+  instruction: the second source to read before arguing from one of Agner's rows.
+- **llvm-mca** — <https://llvm.org/docs/CommandGuide/llvm-mca.html>. Port pressure and throughput
+  of one block, computed. It models no cache hierarchy, no front end and no branch prediction, so
+  it cannot price a table or a branch.
+- **Bakhvalov, *Performance Analysis and Tuning on Modern CPUs*** —
+  <https://github.com/dendibakh/perf-book>. The top-down method, for turning PMU counters into a
+  named bottleneck.
+- **Mytkowicz et al., "Producing Wrong Data Without Doing Anything Obviously Wrong!", 2009** —
+  <https://doi.org/10.1145/1508244.1508275>. Link order and the size of the environment can each
+  move a timing by more than the change under test.
+- **Lemire, "Same instructions, different speed: code placement"** —
+  <https://lemire.me/blog/2026/12/08/same-instructions-different-speed-code-placement/>. That
+  effect isolated: three instructions, twice the time when the loop crosses a page.
+- **Lemire, "The x86-64 levels do not match the hardware"** —
+  <https://lemire.me/blog/2026/12/09/the-x86-64-levels-do-not-match-the-hardware/>. The psABI
+  levels leave out instructions every part at that level has, so a tier is a feature set and not
+  a level.
+
+## Gates, CI and testing
+
+Background for [tooling-ci.md](tooling-ci.md).
+
+- **libFuzzer** — <https://llvm.org/docs/LibFuzzer.html>. The coverage-guided engine to compare
+  `cargo xtask fuzz` against, which mutates without coverage feedback. It is maintained for bug
+  fixes only and takes no new features.
+- **Kladov, "Finding Bugs"** — <https://matklad.github.io/2026/09/19/finding-bugs.html>. A bug the
+  fuzzer missed is a defect in the fuzzer, and a generated input is worth what its oracle is
+  worth.
+- **How SQLite Is Tested** — <https://www.sqlite.org/testing.html>. Malformed files, failed
+  allocations and I/O errors, each driven by a harness of its own.
+- **Petrović et al., "Practical Mutation Testing at Scale", 2021** —
+  <https://arxiv.org/abs/2102.11378>. Few mutants, chosen and only in changed code, over mutating
+  a whole tree. A row of `cargo xtask negative-control` is one such mutant.
+- **GitHub Actions: workflow dependency lockfiles** —
+  <https://docs.github.com/en/actions/concepts/security/workflow-dependency-lockfiles>, and the
+  procedure —
+  <https://docs.github.com/en/actions/how-tos/secure-your-work/lock-workflow-dependencies>. What
+  `actions.lock` records and what the runner refuses. It pins actions, transitive ones included,
+  and no reusable workflow.
+- **GitHub Actions: secure use** —
+  <https://docs.github.com/en/actions/reference/security/secure-use>. Token permissions, untrusted
+  input and third-party actions. **zizmor's audits** — <https://docs.zizmor.sh/audits/> — are
+  those rules as CI checks them, one page per finding.
+
 ## Type theory and type design
 
 What [type-design.md](type-design.md) rests on. Each entry says what it is *for* here;
@@ -473,7 +548,7 @@ does not run, that is said.
   <https://doi.org/10.1145/292540.292560>. The language (Dependent ML) the above became.
 - **Rust RFC 2000, const generics** — <https://rust-lang.github.io/rfcs/2000-const-generics.html>,
   and the 2026 project goal for the full feature —
-  <https://rust-lang.github.io/rust-project-goals/2026/const-generics.html>.
+  <https://goals.rust-lang.org/2026/const-generics.html>.
 
 ### Affine quantities: why a score is a torsor
 
