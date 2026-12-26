@@ -912,6 +912,11 @@ pub fn pawn_pair_delta(
 /// pawns plus the changed pawns not yet popped, so a pair whose two pawns both moved is seen
 /// only when the first of them is the origin. The index is symmetric in its two pawns, so
 /// which end is the origin does not change it.
+///
+/// Keep it out of line: left to the compiler it retires more instructions, on the bench list
+/// and with tablebases loaded. `inline(always)` saves more on the bench list, and costs more
+/// than the compiler's choice with tablebases loaded.
+#[inline(never)]
 fn pawn_pairs_touching(
     white: Bitboard,
     black: Bitboard,
