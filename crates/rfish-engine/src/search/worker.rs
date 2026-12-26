@@ -2633,7 +2633,7 @@ impl SearchWorker {
         //
         // A fail-high value is pulled back toward beta in proportion to how shallow the
         // node was: a shallow search that overshot is claiming more than it proved.
-        if !is_decisive(best_value) && best_value > beta && !is_decisive(alpha) {
+        if best_value > beta && !is_win(best_value) && !is_loss(alpha) {
             best_value = Value::new((best_value.get() * depth + beta.get()) / (depth + 1));
         }
 
