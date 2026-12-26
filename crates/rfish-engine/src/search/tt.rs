@@ -447,6 +447,10 @@ pub fn value_to_tt(v: Value, ply: Ply) -> Value {
 #[inline]
 #[must_use]
 pub fn value_from_tt(v: Value, ply: Ply, rule50: i32) -> Value {
+    // Test the common case first: VALUE_NONE is outside this range too.
+    if v > VALUE_TB_LOSS_IN_MAX_PLY && v < VALUE_TB_WIN_IN_MAX_PLY {
+        return v;
+    }
     if !is_valid(v) {
         return VALUE_NONE;
     }
