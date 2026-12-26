@@ -611,7 +611,7 @@ impl Position {
         self.by_color[pc.color().index()] |= sq;
         self.piece_count[pc.index()] += 1;
         if let Some(out) = dts {
-            threats::update_piece_threats(self, pc, true, sq, out, Bitboard::ALL, true);
+            threats::update_piece_threats(self, pc, true, sq, out, None, true);
         }
     }
 
@@ -626,7 +626,7 @@ impl Position {
     fn remove_piece_dirty(&mut self, sq: Square, dts: Option<&mut Vec<DirtyThreat>>) {
         let pc = self.board[sq.index()];
         if let Some(out) = dts {
-            threats::update_piece_threats(self, pc, false, sq, out, Bitboard::ALL, true);
+            threats::update_piece_threats(self, pc, false, sq, out, None, true);
         }
         self.by_type[0] ^= sq;
         self.by_type[pc.piece_type().index()] ^= sq;
@@ -653,7 +653,7 @@ impl Position {
         let pc = self.board[from.index()];
         let delta = Bitboard::from_square(from) | Bitboard::from_square(to);
         if let Some(out) = dts.as_deref_mut() {
-            threats::update_piece_threats(self, pc, false, from, out, delta, true);
+            threats::update_piece_threats(self, pc, false, from, out, Some(delta), true);
         }
         self.by_type[0] ^= delta;
         self.by_type[pc.piece_type().index()] ^= delta;
@@ -661,7 +661,7 @@ impl Position {
         self.board[from.index()] = Piece::NONE;
         self.board[to.index()] = pc;
         if let Some(out) = dts {
-            threats::update_piece_threats(self, pc, true, to, out, delta, true);
+            threats::update_piece_threats(self, pc, true, to, out, Some(delta), true);
         }
     }
 
@@ -685,26 +685,8 @@ impl Position {
         self.put_piece(pc, sq);
         if let Some(out) = dts {
             let attacks = Some(super::attacks::both_attacks_bb(sq, self.occupied()));
-            threats::update_piece_threats_sharing(
-                self,
-                old,
-                false,
-                sq,
-                out,
-                Bitboard::ALL,
-                false,
-                attacks,
-            );
-            threats::update_piece_threats_sharing(
-                self,
-                pc,
-                true,
-                sq,
-                out,
-                Bitboard::ALL,
-                false,
-                attacks,
-            );
+            threats::update_piece_threats_sharing(self, old, false, sq, out, None, false, attacks);
+            threats::update_piece_threats_sharing(self, pc, true, sq, out, None, false, attacks);
         }
     }
 

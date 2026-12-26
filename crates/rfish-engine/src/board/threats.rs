@@ -160,7 +160,7 @@ fn process_sliders(
     s: Square,
     pc: Piece,
     put: bool,
-    no_rays: Bitboard,
+    no_rays: Option<Bitboard>,
     r_attacks: Bitboard,
     b_attacks: Bitboard,
     occupied_no_k: Bitboard,
@@ -175,7 +175,7 @@ fn process_sliders(
         // At most one man can be discovered: anything between the slider and `s` would stop
         // the slider bearing on `s` at all, so it would not be in this set.
         debug_assert!(discovered.count() <= 1, "more than one discovered man on one ray");
-        if !discovered.is_empty() && (ray & no_rays) != no_rays {
+        if !discovered.is_empty() && no_rays.is_none_or(|nr| (ray & nr) != nr) {
             let tsq = discovered.lsb();
             let tpc = pos.piece_on(tsq);
             if can_slider_threat(tpc, slider) {
@@ -198,11 +198,8 @@ fn process_sliders(
 /// looking along the line the piece moves ALONG neither gains nor loses a discovery, and the
 /// test `(ray & no_rays) != no_rays` suppresses that double count.
 ///
-/// **Its neutral value is [`Bitboard::ALL`], not [`Bitboard::EMPTY`]** — upstream's default is
-/// `-1ULL`. The test asks whether `no_rays` is NOT a subset of the ray, and the empty set is a
-/// subset of every ray, so passing `EMPTY` silently suppresses EVERY discovered threat rather
-/// than none of them. That reads as a delta that is merely incomplete, and the differential
-/// test below caught it as one extra surviving feature.
+/// `None` is upstream's default of `-1ULL`: no ray holds every square, so the test could only
+/// answer yes. Only a move excludes a ray, and only its two scans test for one.
 // Always, not a hint: every one of the six call sites passes `put` and `compute_ray` as
 // LITERALS, so inlining specialises both branches away at each of them.
 #[inline(always)]
@@ -212,7 +209,7 @@ pub fn update_piece_threats(
     put: bool,
     s: Square,
     out: &mut Vec<DirtyThreat>,
-    no_rays: Bitboard,
+    no_rays: Option<Bitboard>,
     compute_ray: bool,
 ) {
     update_piece_threats_sharing(pos, pc, put, s, out, no_rays, compute_ray, None);
@@ -236,7 +233,7 @@ pub fn update_piece_threats_sharing(
     put: bool,
     s: Square,
     out: &mut Vec<DirtyThreat>,
-    no_rays: Bitboard,
+    no_rays: Option<Bitboard>,
     compute_ray: bool,
     attacks: Option<(Bitboard, Bitboard)>,
 ) {
@@ -449,7 +446,7 @@ mod tests {
                 let base = active(&reduced);
 
                 let mut delta = Vec::new();
-                update_piece_threats(&pos, pc, true, s, &mut delta, Bitboard::ALL, true);
+                update_piece_threats(&pos, pc, true, s, &mut delta, None, true);
 
                 for p in [Color::White, Color::Black] {
                     let i = p.index();
