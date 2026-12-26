@@ -1384,6 +1384,20 @@ The first three are the cheaper of two forms at avx2, and no third form can pass
 0.053% at avx2 before an address is computed. The count holds what a prefetch costs and nothing
 of what it saves.
 
+**The weight rows are where the misses are, and a prefetch costs too much there as well.** In
+callgrind's simulated cache the search of `bench 16 1 8` takes 2.67 million last-level read misses
+at avx2: 77% in the accumulator folds, 59% on the rows being added, and 4% on the table. Asking
+for each added row as its index is produced, against the same source with the calls compiled out:
+
+| lines a row | threat and pawn-pair rows | king-piece rows | the folds' misses covered by both |
+|---|---|---|---|
+| 1 | +0.125% | +0.121% | 4% |
+| 4 | +0.206% | +0.168% | 18% |
+
+The bench adds about 517,000 rows of the first kind and 296,000 of the second, so one instruction a
+row is 0.027% and 0.015% by itself. The coverage comes from reading the lines at that point, because
+the simulator ignores a prefetch.
+
 The obvious surrogate is safe: read one word of the cluster and throw it away through
 `black_box`. A `Cluster` is 32 bytes at `repr(align(32))`, so it never straddles a line and one
 word brings the whole thing in. It was built, wired at upstream's own point in the make, and
