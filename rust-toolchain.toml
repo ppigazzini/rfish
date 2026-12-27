@@ -28,6 +28,6 @@
 # tolerance against rows recorded on the old pin). Build on this one toolchain
 # alone: uninstall the nightly it replaces.
 [toolchain]
-channel = "nightly-2026-12-13"
+channel = "nightly-2026-12-27"
 components = ["rustfmt", "clippy"]
 profile = "minimal"
