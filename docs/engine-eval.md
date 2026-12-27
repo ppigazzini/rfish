@@ -1575,4 +1575,3 @@ exist.
 A batch is held to its line COUNT before any value is compared: when the two engines
 answered a different number of positions the gate fails, because one engine answering a
 position the other declines would otherwise shift every later comparison by one.
-
