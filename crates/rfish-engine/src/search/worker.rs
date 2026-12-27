@@ -3344,7 +3344,8 @@ impl SearchWorker {
             return;
         }
         self.calls_cnt = match self.limits.nodes {
-            Some(n) => 512.min((n / 1024) as i32).max(1),
+            // The minimum first: past 2^41 nodes the quotient does not fit an `i32`.
+            Some(n) => (n / 1024).min(512) as i32,
             None => 512,
         };
 
