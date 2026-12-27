@@ -28,3 +28,7 @@ info depth 8 seldepth 9 multipv 1 score cp -3 nodes 1232 tbhits 0 pv a1b1 a3a5 b
 info depth 9 seldepth 12 multipv 1 score cp -8 nodes 4563 tbhits 0 pv a1b1 a3a2
 info depth 10 seldepth 10 multipv 1 score cp -9 nodes 7522 tbhits 0 pv a1b1 h8h7 b2c4 a3a7 c4d2 h7h6 d2e4
 bestmove a1b1 ponder h8h7
+info string Network replica 1: Local memory.
+info depth 1 seldepth 3 multipv 1 score cp 25 nodes 22 tbhits 0 pv a2a3 a7a6
+info depth 2 seldepth 5 multipv 1 score cp 42 nodes 143 tbhits 0 pv e2e4 d7d5 e4d5 d8d5
+bestmove e2e4 ponder d7d5

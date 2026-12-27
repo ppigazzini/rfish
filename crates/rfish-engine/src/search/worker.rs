@@ -1480,6 +1480,15 @@ impl SearchWorker {
                 }
             }
 
+            // Extending a tablebase line takes time and searches no node, so `check_time` can
+            // see a spent `movetime` several iterations late.
+            if self.limits.move_time.is_some() && !self.shared.pondering() {
+                let nodes = self.pool_nodes();
+                if self.past_move_time(self.budget.elapsed(nodes)) {
+                    self.shared.request_stop();
+                }
+            }
+
             self.iter_value[iter_idx] = self.root_moves[0].score;
             iter_idx = (iter_idx + 1) & 3;
         }
@@ -3344,18 +3353,22 @@ impl SearchWorker {
 
         let out_of_time = self.limits.uses_time_management()
             && (elapsed > self.budget.maximum() || self.shared.stop_on_ponderhit());
-        // `move_time` is in the SAME unit as `elapsed` by the time this reads it, and
-        // `TimeManagement::init` is what guarantees it: under `nodestime` it converts the
-        // clock, the increment, the overhead and `movetime` together, so both sides of this
-        // comparison are nodes, or both are milliseconds. The cast is the widening the unit
-        // type asks for, not a unit change.
-        let past_move_time =
-            self.limits.move_time.is_some_and(|mt| elapsed >= Elapsed::new(mt as i64));
         let past_nodes = self.limits.nodes.is_some_and(|n| nodes >= n);
 
-        if out_of_time || past_move_time || past_nodes {
+        if out_of_time || self.past_move_time(elapsed) || past_nodes {
             self.shared.request_stop();
         }
+    }
+
+    /// Whether `elapsed` has reached the `movetime` limit.
+    ///
+    /// `move_time` is in the SAME unit as `elapsed` by the time this reads it, and
+    /// `TimeManagement::init` is what guarantees it: under `nodestime` it converts the clock,
+    /// the increment, the overhead and `movetime` together, so both sides of this comparison
+    /// are nodes, or both are milliseconds. The cast is the widening the unit type asks for,
+    /// not a unit change.
+    fn past_move_time(&self, elapsed: Elapsed) -> bool {
+        self.limits.move_time.is_some_and(|mt| elapsed >= Elapsed::new(mt as i64))
     }
 
     /// Trim the reported PV to what the tables vouch for, then walk it out to mate.
@@ -3860,6 +3873,29 @@ mod tests {
         assert!(generate_legal(&pos).contains(&r.best_move));
         assert!(r.nodes > 0);
         assert_eq!(r.depth, 6);
+    }
+
+    /// A spent `movetime` ends a search between two iterations, and never a ponder, which only
+    /// the GUI ends. The countdown is out of reach, so `check_time` stops neither.
+    #[test]
+    fn a_spent_movetime_ends_a_search_and_not_a_ponder() {
+        for pondering in [false, true] {
+            let shared = SharedState::new();
+            shared.reset();
+            shared.ponder.store(pondering, std::sync::atomic::Ordering::Relaxed);
+            let mut w = SearchWorker::new(0, Arc::clone(&shared));
+            w.pos = Position::from_fen(START_FEN, false).expect("valid");
+            w.limits = Limits {
+                depth: Some(3),
+                move_time: Some(0),
+                start: Some(Instant::now()),
+                ..Limits::default()
+            };
+            w.root_moves = generate_legal(&w.pos).iter().copied().map(RootMove::new).collect();
+            w.calls_cnt = i32::MAX;
+            w.iterative_deepening(&TranspositionTable::new(1), &mut SilentSink);
+            assert_eq!(shared.stopped(), !pondering, "pondering: {pondering}");
+        }
     }
 
     #[test]
