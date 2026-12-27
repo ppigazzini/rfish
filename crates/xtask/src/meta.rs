@@ -140,20 +140,12 @@ struct CrossingEdge {
 /// gate, and an entry here that no longer exists reddens it too — otherwise the list becomes
 /// a permanent excuse for work someone already did. `../Stockfish refish`'s `depcheck.sh`
 /// keeps its baselines the same way, and it is the half that makes them worth having.
-const CROSSINGS: &[CrossingEdge] = &[
-    CrossingEdge {
-        from: "board",
-        to: "eval",
-        file: "board/threats.rs",
-        reason: "TESTS ONLY: the threat recorder is checked against the encoder that consumes it, and a differential is the only thing that can say the two agree",
-    },
-    CrossingEdge {
-        from: "search",
-        to: "platform",
-        file: "search/fuzz.rs",
-        reason: "the harness drives a whole search, which needs a `ThreadPool`; `pub mod fuzz`, so unlike the board edge this one is compiled into every build",
-    },
-];
+const CROSSINGS: &[CrossingEdge] = &[CrossingEdge {
+    from: "board",
+    to: "eval",
+    file: "board/threats.rs",
+    reason: "TESTS ONLY: the threat recorder is checked against the encoder that consumes it, and a differential is the only thing that can say the two agree",
+}];
 
 /// No module names a zone at or above its own, except where a baseline says why.
 ///

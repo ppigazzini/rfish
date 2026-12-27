@@ -22,5 +22,9 @@
 //!
 //! See `docs/platform.md`.
 
+/// A randomised walk that drives the real search through the pool. See the module docs for
+/// why it is a seeded PRNG rather than libFuzzer.
+#[cfg(test)]
+pub mod fuzz;
 pub mod numa;
 pub mod threads;

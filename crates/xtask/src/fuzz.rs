@@ -8,7 +8,7 @@
 //!
 //! - the UCI surface, driven here as a subprocess, which is where a malformed command, a
 //!   nonsense option value or a truncated FEN has to be survived;
-//! - the search itself, in `rfish_engine::search::fuzz`, reached in-process because that is
+//! - the search itself, in `rfish_engine::platform::fuzz`, reached in-process because that is
 //!   the only way to spend a budget on movegen, the move picker, the transposition table,
 //!   pruning, qsearch and the accumulator rather than on tokenising;
 //! - the TABLEBASE PARSE, in `rfish_engine::syzygy::fuzz`, which is the only input
@@ -310,7 +310,7 @@ pub(crate) fn fuzz(args: &[&str]) -> Result<Outcome, String> {
     // xtask code: they need the engine's own internals, and reaching those from here would
     // mean making them public for the benefit of a harness.
     for (name, filter, what) in [
-        ("search", "search::fuzz::tests::soak", "the search soak"),
+        ("search", "platform::fuzz::tests::soak", "the search soak"),
         ("tablebase parse", "syzygy::fuzz::tests::tb_parse_soak", "the tablebase soak"),
     ]
     .into_iter()

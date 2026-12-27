@@ -3,9 +3,6 @@
 //!
 //! See `docs/engine-search.md`.
 
-/// A randomised walk that drives the real search. See the module docs for why it is a
-/// seeded PRNG rather than libFuzzer.
-pub mod fuzz;
 pub mod history;
 pub mod movepick;
 pub mod score;

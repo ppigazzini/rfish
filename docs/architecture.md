@@ -38,10 +38,10 @@ page is the detail; this is the index into them.
 | `search/tt.rs`, `search/history.rs` | the shared table, and the ordering and correction tables |
 | `search/movepick.rs` | the staged picker |
 | `search/timeman.rs`, `search/score.rs`, `search/skill.rs` | the budget, the reported score, the handicap |
-| `search/fuzz.rs` | the in-process random-walk soak over the whole spine |
 | `eval/nnue/` | the file format, the loader, the accumulator and the forward pass |
 | `eval/classical.rs` | the no-net fallback, and scaffolding with a deletion date |
 | `platform/threads.rs` | the worker set, the scoped search, the best-move vote |
+| `platform/fuzz.rs` | the in-process random-walk soak over the whole spine, in test builds only |
 | `platform/numa.rs` | the topology, upstream's policies, and the distribution report |
 | `crates/rfish/src/uci.rs` | the transport: the reader thread, the command table, the info lines |
 | `crates/rfish/src/options.rs` | the option model and the `uci` handshake |
@@ -190,23 +190,19 @@ cd crates/rfish-engine/src && for z in board syzygy state eval search platform; 
 done
 ```
 
-**Two** edges cross the declared direction, and they are not the same kind of thing. The list
-below is `zone-check`'s baseline, `CROSSINGS` in `crates/xtask/src/meta.rs`, which the gate
-prints on every run; read it there rather than trusting this copy.
+**One** edge crosses the declared direction. The entry below is `zone-check`'s baseline,
+`CROSSINGS` in `crates/xtask/src/meta.rs`, which the gate prints on every run; read it there
+rather than trusting this copy.
 
 - **`board` reads `eval`, in tests only.** `board/threats.rs` checks its recorder against
   `eval/nnue/features.rs`, the encoder that consumes what it records — the two have to agree
   or the accumulator silently reuses a stale feature set, and a differential is the only
   thing that can say so. Every one of these is inside a `#[cfg(test)]` block, so no shipped
   build carries the edge. Keep it that way: the test is worth more than the arrow.
-- **`search` reads `platform`.** `search/fuzz.rs` needs a `ThreadPool` to drive a whole
-  search, which is the point of the harness. It is declared `pub mod fuzz`, not
-  `#[cfg(test)] mod fuzz`, so unlike the first case this edge is compiled into every build.
 
-Neither is load-bearing for the search. The gate is what notices a third: the sibling
-C port runs a link-time zone check and the golden runs `depcheck.sh` and `linkcheck.sh` against
-a baseline that expires in both directions, and rfish has the same property from
-`cargo xtask zone-check`, in `parity`.
+The gate is what notices a second: the sibling C port runs a link-time zone check and the
+golden runs `depcheck.sh` and `linkcheck.sh` against a baseline that expires in both
+directions, and rfish has the same property from `cargo xtask zone-check`, in `parity`.
 
 **What it cannot see**: a `use` inside a block comment, and whether an edge is behind
 `#[cfg(test)]` — the baseline records which are, because deciding that needs a parser and the
