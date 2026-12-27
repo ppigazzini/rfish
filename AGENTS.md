@@ -206,10 +206,11 @@ ports. Run it unpiped, or redirect to a log and test `$?`.
 ### Editing a GATE is the case where being wrong is silent
 
 A broken engine reddens a gate. A broken gate reports success — which is what everyone was
-hoping for, so nobody looks. These three ask the questions a green `parity` cannot:
+hoping for, so nobody looks. These ask the questions a green `parity` cannot:
 
 ```sh
 cargo xtask negative-control  # break the engine on purpose; each named gate must go RED
+cargo xtask mutants           # edit the changed engine code; some test must notice each edit
 cargo xtask lane-coverage     # does anything actually RUN this check?
 cargo xtask sync-status       # is ../Stockfish still AT the pin every oracle assumes?
 ```

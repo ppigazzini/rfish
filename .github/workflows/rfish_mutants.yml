@@ -1,0 +1,80 @@
+name: rfish mutants
+
+# Edit the engine code a push changed, one small edit at a time, and refuse an edit that no
+# test notices and nobody accepted. `cargo xtask mutants` is the same step on a developer's
+# machine; docs/tooling-ci.md says what it asks and what it cannot.
+#
+# A workflow of its own because only a change to the engine's code gives it something to do,
+# and `paths` filters a workflow and not a job.
+#
+# Every third-party action names a release tag that .github/workflows/actions.lock locks to
+# a commit, and the toolchain comes from rustup, as in rfish_parity.yml.
+
+on:
+  push:
+    branches: [main]
+    paths: ["crates/rfish/src/**", "crates/rfish-engine/src/**"]
+  pull_request:
+    branches: [main]
+    paths: ["crates/rfish/src/**", "crates/rfish-engine/src/**"]
+  workflow_dispatch:
+    inputs:
+      base:
+        description: The revision to compare the engine's code with
+        default: HEAD~1
+
+# One group per commit: a later push compares from this one on, so a run it cancelled would
+# leave this push's code untried.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.sha }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  mutants:
+    name: Changed code, share ${{ matrix.shard }} of 0-3
+    runs-on: ubuntu-26.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          filter: blob:none
+      - name: Read the pinned toolchain
+        id: rt
+        shell: bash
+        run: |
+          channel=$(sed -n 's/^[[:space:]]*channel[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' rust-toolchain.toml | head -n 1)
+          test -n "$channel" || { echo "no channel in rust-toolchain.toml"; exit 1; }
+          echo "channel=$channel" >> "$GITHUB_OUTPUT"
+      - uses: $/.github/actions/setup-rust
+        with:
+          toolchain: ${{ steps.rt.outputs.channel }}
+      - uses: Swatinem/rust-cache@v2.9.3
+      - name: Install cargo-mutants
+        run: cargo install --locked cargo-mutants@27.1.0
+      - uses: actions/cache@v6.1.0
+        with:
+          path: resources/*.nnue
+          key: nnue-${{ hashFiles('crates/rfish-engine/src/eval/nnue/mod.rs') }}
+      - run: cargo xtask net
+      # Best effort, as in rfish_parity.yml: the golden cases that need a table skip without.
+      - name: Fetch the tablebases
+        continue-on-error: true
+        timeout-minutes: 15
+        run: cargo xtask tb-fetch 5
+      - name: Try the edits
+        env:
+          BASE: ${{ inputs.base || github.event.pull_request.base.sha || github.event.before }}
+          SHARD: ${{ matrix.shard }}/4
+        run: cargo xtask mutants --base "$BASE" --shard "$SHARD"

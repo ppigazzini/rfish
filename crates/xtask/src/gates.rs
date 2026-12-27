@@ -23,9 +23,15 @@ const SIGNATURE_DEPTH: &str = "13";
 const SIGNATURE_HASH: &str = "16";
 const SIGNATURE_THREADS: &str = "1";
 
+/// The profile `--profile` names, or the one the gates build.
+#[must_use]
+pub(crate) fn profile<'a>(args: &'a [&'a str]) -> &'a str {
+    arg_value(args, "--profile").unwrap_or(GATE_PROFILE)
+}
+
 /// Build the engine.
 pub(crate) fn build(args: &[&str]) -> Result<Outcome, String> {
-    let profile = arg_value(args, "--profile").unwrap_or(GATE_PROFILE);
+    let profile = profile(args);
     // `--arch` sets `-C target-cpu`, which changes which vector width the NNUE loops
     // autovectorise to. The DEFAULT build sets nothing, because the anchor has to be
     // reproducible on a machine nobody here owns.
@@ -115,8 +121,8 @@ pub(crate) fn bench(args: &[&str]) -> Result<Outcome, String> {
 /// When `update`, re-derive the golden instead of checking it. **Re-deriving on a red gate
 /// launders a bug into the anchor** — establish that the behaviour change is intended
 /// first, and say in the commit body what moved it.
-pub(crate) fn signature(update: bool) -> Result<Outcome, String> {
-    let engine = build_engine(GATE_PROFILE)?;
+pub(crate) fn signature(update: bool, profile: &str) -> Result<Outcome, String> {
+    let engine = build_engine(profile)?;
     let cmd = format!("bench {SIGNATURE_HASH} {SIGNATURE_THREADS} {SIGNATURE_DEPTH}");
     let out = drive(&engine, &[&cmd])?;
     let nodes = node_total(&out)?;
@@ -414,12 +420,12 @@ pub(crate) fn golden_update() -> Result<Outcome, String> {
     }
     eprintln!("golden-update: writing goldens FROM RFISH by explicit override.");
     eprintln!("  Every golden written here is a photograph of this binary, not upstream's bytes.");
-    golden(true)
+    golden(true, GATE_PROFILE)
 }
 
 /// The UCI case outputs must match `tools/*.golden`.
-pub(crate) fn golden(update: bool) -> Result<Outcome, String> {
-    let engine = build_engine(GATE_PROFILE)?;
+pub(crate) fn golden(update: bool, profile: &str) -> Result<Outcome, String> {
+    let engine = build_engine(profile)?;
     let cases_dir = workspace_root().join("tools/cases");
     let Ok(entries) = std::fs::read_dir(&cases_dir) else {
         return Ok(Outcome::Skipped(format!("{} does not exist", cases_dir.display())));
@@ -1939,11 +1945,11 @@ fn parity_steps() -> Vec<GateStep> {
         ("repro-search", crate::meta::repro_search),
         ("test", test),
         ("perft", perft),
-        ("golden", || golden(false)),
+        ("golden", || golden(false, GATE_PROFILE)),
         ("golden-audit", || golden_audit(&[])),
         ("nnue-check", nnue_check),
         ("tb", tb),
-        ("signature", || signature(false)),
+        ("signature", || signature(false, GATE_PROFILE)),
     ];
     steps
 }

@@ -20,6 +20,7 @@ mod fuzz;
 mod gates;
 mod meta;
 mod modules;
+mod mutants;
 mod net;
 mod oracle;
 mod perf;
@@ -76,6 +77,9 @@ fn main() -> ExitCode {
 /// case names and `negative-control` takes gate names, so there is no shared rule to apply.
 const STEP_FLAGS: &[(&str, &[&str])] = &[
     ("build", &["--profile", "--arch"]),
+    ("signature", &["--profile"]),
+    ("golden", &["--profile"]),
+    ("mutants", &["--base", "--shard", "--jobs"]),
     ("arch-determinism", &["--host-tiers"]),
     ("golden-audit", &["--write"]),
     ("pgo", &["--tier", "--spine"]),
@@ -120,12 +124,12 @@ fn dispatch(step: &str, args: &[&str]) -> Result<Outcome, String> {
         "fmt-fix" => gates::fmt(true),
         "clippy" => gates::clippy(),
         "bench" => gates::bench(args),
-        "signature" => gates::signature(false),
-        "signature-update" => gates::signature(true),
+        "signature" => gates::signature(false, gates::profile(args)),
+        "signature-update" => gates::signature(true, runner::GATE_PROFILE),
         "perft" => gates::perft(),
         "tsan" => gates::tsan(),
         "arch-determinism" => gates::arch_determinism(args),
-        "golden" => gates::golden(false),
+        "golden" => gates::golden(false, gates::profile(args)),
         "golden-audit" => gates::golden_audit(args),
         "golden-update" => gates::golden_update(),
         "docs-lint" => gates::docs_lint(),
@@ -150,6 +154,7 @@ fn dispatch(step: &str, args: &[&str]) -> Result<Outcome, String> {
         "lane-coverage" => meta::lane_coverage(),
         "fixture-coverage" => meta::fixture_coverage(),
         "negative-control" => meta::negative_control(args),
+        "mutants" => mutants::mutants(args),
         "sync-status" => meta::sync_status(),
         "async-check" => meta::async_check(),
         "repro-search" => meta::repro_search(),
@@ -199,6 +204,9 @@ cargo xtask <step> — the rfish build driver
     test                  the unit and property suite
     fmt / fmt-fix         cargo fmt --check / cargo fmt
     clippy                cargo clippy -D warnings
+    mutants [--base REF] [--shard K/N] [--jobs N]
+                          edit the engine code changed since REF, one small edit at a time,
+                          and report each that leaves every test green: a line nothing holds
     commit-lint [FILE]    every commit message since the rule got a gate keeps the form
                           docs/writing.md states; FILE reads one, as the hook does
     docs-lint             no dead doc links, no named paths that do not exist, no shipped
@@ -293,9 +301,13 @@ pub(crate) fn workspace_root() -> PathBuf {
 /// `resources/` holds every runtime input — the net, the tablebases, an opening book — and
 /// the engine looks for its net relative to the working directory, so running it from
 /// anywhere else finds no net and produces an unrelated number.
+///
+/// `RFISH_RESOURCES` names another directory. `mutants` sets it: git ignores `resources/`, so
+/// the copies of the tree it builds in have none.
 #[must_use]
 pub(crate) fn resources_dir() -> PathBuf {
-    workspace_root().join("resources")
+    std::env::var_os("RFISH_RESOURCES")
+        .map_or_else(|| workspace_root().join("resources"), PathBuf::from)
 }
 
 /// Run a command and return its captured stdout, or an error naming the failure.

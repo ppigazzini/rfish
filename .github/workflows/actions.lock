@@ -7,6 +7,10 @@ workflows:
         - 'actions/cache@v6.1.0'
         - 'actions/checkout@v7.0.1'
         - 'swatinem/rust-cache@v2.9.3'
+    '.github/workflows/rfish_mutants.yml':
+        - 'actions/cache@v6.1.0'
+        - 'actions/checkout@v7.0.1'
+        - 'swatinem/rust-cache@v2.9.3'
     '.github/workflows/rfish_parity.yml':
         - 'actions/cache@v6.1.0'
         - 'actions/checkout@v7.0.1'

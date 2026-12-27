@@ -83,6 +83,7 @@ described, which is the page whose subject it holds; `this page` means the mecha
 | `tsan` | does a 4-thread search race | a race no 4-thread run happens to take | `rfish_parity` | this page |
 | `sync-status` | does the golden carry the pin, with its checkout not behind it | whether the pin is the right pin | `rfish_upstream_check` | this page |
 | `negative-control` | do the gates FAIL when they should | a gate with no row | none — local, it mutates the tree | this page |
+| `mutants` | is there a test that notices a small edit of the code a diff changed | a wrong line the edits do not reach, and code the diff leaves alone | `rfish_mutants` | this page |
 | `perf-budget`, `budget-ab` | what a node costs, and what startup costs | cache, branches, latency; and without `--syzygy`, the tablebase reader entirely | none — local: a per-machine golden, or a working tree against a ref | [performance.md](performance.md) |
 | `warm-ab` | what a node costs in a WARM 60-ply replay, against a ref | a verdict: it reports a ratio and has no stored row to regress against | none — local, a warm replay under callgrind on both sides | [performance.md](performance.md) |
 | `codegen-equiv` | did the compiler emit what it emitted before | anything that changes a SIGNATURE: retyping a parameter renames the symbol, and it matches bodies by name | none — local, needs a working tree | [performance.md](performance.md) |
@@ -245,6 +246,38 @@ that: it reads each row's file and requires the pattern exactly once — the run
 *every* occurrence, so an ambiguous pattern mutates more than the row describes — and checks
 the row's gate is still a step. It costs a file read per row and runs inside `test`, which
 `parity` runs, so the rot is reported by the cheap gate and not only by the expensive one.
+
+### `mutants`
+
+```sh
+cargo xtask mutants                  # the engine code not committed yet
+cargo xtask mutants --base REF       # the engine code changed since REF
+```
+
+`negative-control` breaks the engine where somebody chose to, once per gate. This step breaks
+it in every way [cargo-mutants](https://mutants.rs) knows, on the lines a diff touched: an
+operator swapped, a function that returns its default. It runs the unit suite over each edit,
+then `signature` and `golden`, in a copy of the tree. An edit that leaves all of them green is
+a line nothing holds, and the answer is a test.
+
+An edit may also change nothing a test could see: it computes the same value, or it moves only
+the cost. [`tools/mutants_accepted.tsv`](../tools/mutants_accepted.tsv) keeps those, a line
+each with the reason. It expires in both directions, like the other lists here: a line whose
+edit a test now notices is a finding, and so is one whose edit the tree no longer has.
+
+**The step runs the same tests on the tree as it stands first**, and refuses if they are red.
+Over a red tree every edit fails, and all of them would read as noticed. `cargo-mutants` has a
+first run of its own and it is switched off, because it covers the edited crate alone: it
+leaves out the two gates that run the engine, and sets a time limit too short for them.
+
+**An edit that hangs the engine counts as noticed.** `negative-control` calls that a rig fault
+because its rows are chosen to end; these are not chosen, and a lane whose engine never
+answers is red.
+
+The whole engine has thousands of edits and each costs a build, so the step takes a diff.
+`rfish_mutants.yml` gives it the push, or the pull request, in four shares. A pull request
+that moves code without changing it is slow for the same reason: every moved line is in the
+diff.
 
 ### `arch-determinism`
 
@@ -504,8 +537,8 @@ port's addition and lives apart so that nothing reading the 3-man directory move
 the smallest table that REMAPS its DTZ values and the smallest symmetric pawnful one, and
 `tb` differences it through `tools/cases/tb4.fens`. `tb-fetch 5` adds the 5-man set
 `../mcfish`'s parity lane fetches — KNNvKP, KNNvK and KNvKP, 24 MB — into
-`resources/syzygy5/`, for the `tbcursed` golden case; the parity and upstream-check lanes
-fetch it, the fuzz lane does not. It verifies each
+`resources/syzygy5/`, for the `tbcursed` golden case; the parity, mutants and upstream-check
+lanes fetch it, the fuzz lane does not. It verifies each
 file's MAGIC NUMBER rather than the HTTP status alone: a mirror that answers a missing file
 with a 200 and an HTML error page would otherwise be stored as a table and fail much later
 inside the decoder, reported as a corrupt file rather than as a bad download.
@@ -537,6 +570,9 @@ search under ThreadSanitizer — one thread would instrument the same code and o
 instrumented crate against an uninstrumented `std`, and `panic_abort` has to be named because
 the release profile sets `panic = "abort"` — without it the build fails on a duplicate lang
 item rather than on anything to do with sanitizers.
+
+`rfish_mutants.yml` runs `mutants` over the engine code a push or a pull request changed, in
+four shares, and does not start when that code is as it was.
 
 `rfish_perft.yml` is a nightly gate: the merge lane's perft table stops at depths that keep a
 push fast, and a movegen bug past those depths would sail through every one.

@@ -1,0 +1,8 @@
+# Edits of the engine that leave every test green, each read by somebody and kept.
+# `cargo xtask mutants` reports any other, and a line here that no longer holds.
+#
+# Format: <edit, as the step prints it><tab><why no test can or need notice>
+#
+# One line accepts one edit, so two of the same name in one function take two lines. Prefer a
+# test to a line here. Two reasons hold: the edit computes the same thing (say why), or it
+# moves only what the engine costs, which no test reads.
