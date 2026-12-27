@@ -1,8 +1,8 @@
 name: rfish mutants
 
 # Edit the engine code a push changed, one small edit at a time, and refuse an edit that no
-# test notices and nobody accepted. `cargo xtask mutants` is the same step on a developer's
-# machine; docs/tooling-ci.md says what it asks and what it cannot.
+# test notices and nobody accepted. `cargo xtask mutants` refuses to run anywhere else;
+# docs/tooling-ci.md says what it asks and what it cannot.
 #
 # A workflow of its own because only a change to the engine's code gives it something to do,
 # and `paths` filters a workflow and not a job.

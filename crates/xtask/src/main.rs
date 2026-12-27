@@ -79,7 +79,7 @@ const STEP_FLAGS: &[(&str, &[&str])] = &[
     ("build", &["--profile", "--arch"]),
     ("signature", &["--profile"]),
     ("golden", &["--profile"]),
-    ("mutants", &["--base", "--shard", "--jobs"]),
+    ("mutants", &["--base", "--shard", "--jobs", "--trial"]),
     ("arch-determinism", &["--host-tiers"]),
     ("golden-audit", &["--write"]),
     ("pgo", &["--tier", "--spine"]),
@@ -204,9 +204,10 @@ cargo xtask <step> — the rfish build driver
     test                  the unit and property suite
     fmt / fmt-fix         cargo fmt --check / cargo fmt
     clippy                cargo clippy -D warnings
-    mutants [--base REF] [--shard K/N] [--jobs N]
+    mutants [--base REF] [--shard K/N] [--jobs N] [--trial]
                           edit the engine code changed since REF, one small edit at a time,
                           and report each that leaves every test green: a line nothing holds
+                          (on GitHub alone; --trial tries one edit on any machine)
     commit-lint [FILE]    every commit message since the rule got a gate keeps the form
                           docs/writing.md states; FILE reads one, as the hook does
     docs-lint             no dead doc links, no named paths that do not exist, no shipped

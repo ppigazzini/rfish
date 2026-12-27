@@ -210,10 +210,17 @@ hoping for, so nobody looks. These ask the questions a green `parity` cannot:
 
 ```sh
 cargo xtask negative-control  # break the engine on purpose; each named gate must go RED
-cargo xtask mutants           # edit the changed engine code; some test must notice each edit
 cargo xtask lane-coverage     # does anything actually RUN this check?
 cargo xtask sync-status       # is ../Stockfish still AT the pin every oracle assumes?
 ```
+
+**The mutation check runs on GitHub, never locally.** `rfish_mutants.yml` edits the engine code
+that a push to `main` changed, one line at a time, and some test must notice each edit. Read the
+misses in its log and write the tests they ask for. On a developer's machine it takes every core
+for the better part of an hour, and one edited loop took the memory of the whole machine, so
+`cargo xtask mutants` exits 2 there. Do not run `cargo mutants` by hand either. Work on the step
+itself is tested locally: `cargo xtask mutants --trial --base REF` runs all of it over one edit,
+under a memory limit, and `cargo test -p xtask` its unit tests.
 
 **A gate is done when it has been SEEN TO FAIL, by mutation rather than by argument** — not
 when it passes. And every allowance a gate grants (a skip, an excuse, an exemption) needs an

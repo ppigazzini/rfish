@@ -4,6 +4,10 @@
 //! The other gates say whether the engine is right on what they try. This one says what they
 //! do not try: an edit that alters the engine and leaves every test green is a line nothing
 //! holds. `cargo-mutants` makes the edits and builds each in a copy of the tree, never here.
+//!
+//! It runs on GitHub alone. Each edit is a build and a test run, and an edited loop can take all
+//! the memory of the machine it runs on. Whoever works on this step tries it with `--trial`: the
+//! whole step over one edit, each process held to [`TRIAL_KIB`].
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -28,11 +32,29 @@ const TIMEOUT_SECS: &str = "300";
 /// What the test harness is told: run the engine gates too, and not the fuzz soaks.
 const HARNESS: [&str; 3] = ["--include-ignored", "--skip", "soak"];
 
+/// The address space one process of a `--trial` may take, in KiB.
+const TRIAL_KIB: u32 = 8 << 20;
+
 /// How many mutants bear each name.
 type Tally = BTreeMap<String, usize>;
 
+/// Cargo, with every process it starts held to `kib` of address space.
+fn held(kib: u32) -> Command {
+    let mut cmd = Command::new("sh");
+    cmd.args(["-c", &format!("ulimit -v {kib} && exec \"$@\""), "sh", &cargo()]);
+    cmd
+}
+
 /// Edit the engine code that differs from `--base`, and refuse a survivor nobody accepted.
 pub(crate) fn mutants(args: &[&str]) -> Result<Outcome, String> {
+    let trial = args.contains(&"--trial");
+    if !trial && std::env::var_os("GITHUB_ACTIONS").is_none() {
+        return Ok(Outcome::Skipped(
+            "it runs on GitHub alone, where rfish_mutants.yml tries each push to main; \
+             --trial tries one edit, for work on this step"
+                .to_string(),
+        ));
+    }
     let have = Command::new(cargo()).args(["mutants", "--version"]).output();
     if !have.is_ok_and(|o| o.status.success()) {
         return Ok(Outcome::Skipped(
@@ -79,7 +101,25 @@ pub(crate) fn mutants(args: &[&str]) -> Result<Outcome, String> {
         return Ok(Outcome::Fail("the tests are red before any edit".to_string()));
     }
 
-    let mut cmd = Command::new(cargo());
+    let (shard, jobs) = if trial {
+        let edits = capture(
+            Command::new(cargo())
+                .current_dir(&root)
+                .args(["mutants", "--list"])
+                .args(PACKAGES.iter().flat_map(|p| ["--package", p]))
+                .arg("--in-diff")
+                .arg(&patch),
+        )?;
+        let count = edits.lines().count();
+        if count == 0 {
+            return Ok(Outcome::Skipped(format!("the change since {base} holds nothing to edit")));
+        }
+        (Some(format!("0/{count}")), "1".to_string())
+    } else {
+        (value("--shard").map(str::to_string), jobs)
+    };
+
+    let mut cmd = if trial { held(TRIAL_KIB) } else { Command::new(cargo()) };
     cmd.current_dir(&root)
         .env("TMPDIR", &copies)
         .env("RFISH_RESOURCES", crate::resources_dir())
@@ -90,8 +130,8 @@ pub(crate) fn mutants(args: &[&str]) -> Result<Outcome, String> {
         .arg(&patch)
         .arg("--output")
         .arg(&out);
-    if let Some(shard) = value("--shard") {
-        cmd.args(["--shard", shard]);
+    if let Some(shard) = shard {
+        cmd.args(["--shard", &shard]);
     }
     let status =
         cmd.args(["--", "--"]).args(HARNESS).status().map_err(|e| format!("cargo mutants: {e}"))?;

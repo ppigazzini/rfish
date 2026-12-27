@@ -249,10 +249,27 @@ the row's gate is still a step. It costs a file read per row and runs inside `te
 
 ### `mutants`
 
+**It runs on GitHub, never locally.** `rfish_mutants.yml` starts it on a push to `main` and on a
+pull request, and by hand for any other range:
+
 ```sh
-cargo xtask mutants                  # the engine code not committed yet
-cargo xtask mutants --base REF       # the engine code changed since REF
+gh workflow run rfish_mutants.yml -f base=REF     # the engine code changed since REF
 ```
+
+Each edit is a build and a test run, and an edited loop can take all the memory of the machine it
+runs on. `cargo xtask mutants` therefore exits 2 wherever `GITHUB_ACTIONS` is not set, and
+`crates/xtask/tests/mutants_refuses.rs` holds that.
+
+**Work on the step itself is tested locally**, with one edit in place of all of them:
+
+```sh
+cargo xtask mutants --trial --base REF     # the first edit of the change since REF
+cargo test -p xtask                        # how the step reads its lists and judges them
+```
+
+A trial runs the whole step: the diff, the tests on the unedited tree, one edit, the verdict. Each
+process of the edit may take 8 GiB of address space, so a loop that allocates without end dies
+there. The limit is the shell's `ulimit -v`, which Windows lacks.
 
 `negative-control` breaks the engine where somebody chose to, once per gate. This step breaks
 it in every way [cargo-mutants](https://mutants.rs) knows, on the lines a diff touched: an
