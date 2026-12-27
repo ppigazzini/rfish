@@ -1,27 +1,30 @@
 rfish 0.1.0 by the Stockfish developers (see AUTHORS)
 info string Network replica 1: Local memory.
-info depth 1 seldepth 5 multipv 1 score cp 575 nodes 62 tbhits 0 pv f4d2 g5g4
-info depth 2 seldepth 6 multipv 1 score cp 394 nodes 195 tbhits 0 pv f4g3 e8f8 b5d4 c6d4 d1d4
-info depth 3 seldepth 6 multipv 1 score cp 394 nodes 249 tbhits 0 pv f4g3 e8f8 b5d4 c6d4 d1d4
-info depth 4 seldepth 6 multipv 1 score cp 368 nodes 329 tbhits 0 pv f4g3 g8e7 b5d4 c6d4 d1d4
-info depth 5 seldepth 8 multipv 1 score cp 394 nodes 392 tbhits 0 pv f4g3 e8f8
-info depth 6 seldepth 8 multipv 1 score cp 421 nodes 539 tbhits 0 pv f4g3 g8e7 b5d4 c6d4 c4d6 e8f8 d1d4
-info depth 7 seldepth 8 multipv 1 score cp 412 nodes 639 tbhits 0 pv f4g3 g8e7 b5d4 e8g8
-info depth 8 seldepth 10 multipv 1 score cp 366 nodes 879 tbhits 0 pv f4g3 h7h5 b5d4 c6d4 d1d4
-info depth 9 seldepth 13 multipv 1 score cp 391 nodes 1672 tbhits 0 pv f4g3 h7h5 b5d4 c6d4 d1d4 h5h4 g3e5 f7f6
-info depth 10 seldepth 13 multipv 1 score cp 349 nodes 1969 tbhits 0 pv f4g3 h7h5 b5d4 c6d4 d1d4 h5h4 g3e5 f7f6 c4d6 e8f8 d6c8 a8c8
-info depth 11 seldepth 13 multipv 1 score cp 349 nodes 2182 tbhits 0 pv f4g3 h7h5 b5d4 c6d4 d1d4 h5h4 g3e5 f7f6 c4d6 e8f8 d6c8 a8c8
-info depth 12 seldepth 13 multipv 1 score cp 349 nodes 4734 tbhits 0 pv f4g3 h7h5 b5d4 c6d4 d1d4 h5h4 g3e5 f7f6 c4d6 e8f8 d6c8 a8c8
-info depth 13 seldepth 21 multipv 1 score cp 349 nodes 19577 tbhits 0 pv f4g3 e8f8 b5d4 c6d4 d1d4 d8f6 d4d1 h7h5 h2h4 g5h4 g3h4 c8e6
+info depth 1 seldepth 5 multipv 1 score cp 572 nodes 63 tbhits 0 pv f4d2 g5g4
+info depth 2 seldepth 8 multipv 1 score cp 358 nodes 417 tbhits 0 pv f4g3 c8e6 b5d4 c6d4 d1d4
+info depth 3 seldepth 7 multipv 1 score cp 358 nodes 480 tbhits 0 pv f4g3 c8e6 b5d4 c6d4 d1d4
+info depth 4 seldepth 7 multipv 1 score cp 358 nodes 537 tbhits 0 pv f4g3 c8e6 b5d4 c6d4 d1d4
+info depth 5 seldepth 9 multipv 1 score cp 336 nodes 799 tbhits 0 pv f4d6 c8e6 b5d4 c6d4 d1d4
+info depth 6 seldepth 7 multipv 1 score cp 463 nodes 993 tbhits 0 pv f4d6 c8e6 b5d4 c6d4 d1d4
+info depth 7 seldepth 12 multipv 1 score cp 439 nodes 2065 tbhits 0 pv f4d6 c8e6
+info depth 8 seldepth 12 multipv 1 score cp 453 nodes 2346 tbhits 0 pv f4d6 c8e6 d6a3 h7h5 b5d4 c6d4 c4d6 e8f8 d1d4
+info depth 9 seldepth 19 multipv 1 score cp 355 nodes 4890 tbhits 0 pv f4d2 a7a6 b5d6 e8f8 d6c8 a8c8 c4d6
+info depth 10 seldepth 18 multipv 1 score cp 346 nodes 8922 tbhits 0 pv f4d2 c8e6 b5d6 e8d7 d6b7 d8e7
+info depth 11 seldepth 15 multipv 1 score cp 361 nodes 11399 tbhits 0 pv f4g3 g8e7 b5d4 c6d4 c4d6 e8f8 d6c8 a8c8 d1d4 e7f5 d4d7 f5g3 f2g3 c8b8
+info depth 12 seldepth 17 multipv 1 score cp 352 nodes 14964 tbhits 0 pv f4g3 g8e7 b5d4 c6d4 c4d6 e8f8 d6c8 a8c8 d1d4 e7f5 d4d7 f5g3 f2g3 c8b8 f1b5
+info depth 13 seldepth 23 multipv 1 score cp 373 nodes 22378 tbhits 0 pv f4g3 c8e6 c4d6 e8f8 d6b7 d8b6 h2h4 g8f6
+info depth 14 seldepth 24 multipv 1 score cp 378 nodes 30163 tbhits 0 pv f4g3 g8e7 b5d4 c6d4 c4d6 e8f8 g3e5 h8g8 e5d4 e7f5 d6f5 c8f5 f1d3 f5d3 d1d3 g8g6 h2h3 d8e7
+info depth 15 seldepth 27 multipv 1 score cp 376 nodes 40845 tbhits 0 pv f4g3 e8f8 b5d4 c6d4 g3e5 d8f6 e5d4 c8e6 f1e2 f6d4 d1d4 g8f6 c4d6
 bestmove f4g3 ponder e8f8
 info string Network replica 1: Local memory.
-info depth 1 seldepth 4 multipv 1 score cp 0 nodes 5 tbhits 0 pv a1b1 a3a1 b1a1
-info depth 2 seldepth 4 multipv 1 score cp 0 nodes 9 tbhits 0 pv a1b1 a3a1 b1a1
-info depth 3 seldepth 4 multipv 1 score cp 0 nodes 32 tbhits 0 pv a1b1 a3c3
-info depth 4 seldepth 6 multipv 1 score cp -1 nodes 72 tbhits 0 pv a1b1 a3f3 b2a4
-info depth 5 seldepth 6 multipv 1 score cp 0 nodes 172 tbhits 0 pv a1b1 a3f3 b2a4 f3b3 b1c2
-info depth 6 seldepth 8 multipv 1 score cp -4 nodes 825 tbhits 0 pv a1b1 a3a5
-info depth 7 seldepth 10 multipv 1 score cp -7 nodes 1747 tbhits 0 pv a1b1 a3a7 b2d1
-info depth 8 seldepth 9 multipv 1 score cp -6 nodes 2105 tbhits 0 pv a1b1 a3a5 b1c2 a5c5 c2b1 h8g7
-info depth 9 seldepth 11 multipv 1 score cp -14 nodes 8407 tbhits 0 pv a1b1 a3a5 b2c4
-bestmove a1b1 ponder a3a5
+info depth 1 seldepth 4 multipv 1 score cp 0 nodes 4 tbhits 0 pv a1b1 a3a1 b1a1
+info depth 2 seldepth 4 multipv 1 score cp 0 nodes 10 tbhits 0 pv a1b1 a3c3
+info depth 3 seldepth 4 multipv 1 score cp 0 nodes 32 tbhits 0 pv a1b1 a3e3
+info depth 4 seldepth 8 multipv 1 score cp -3 nodes 485 tbhits 0 pv a1b1 a3e3 b1a1 e3h3
+info depth 5 seldepth 6 multipv 1 score cp -2 nodes 631 tbhits 0 pv a1b1 a3a5 b2d3
+info depth 6 seldepth 8 multipv 1 score cp -2 nodes 773 tbhits 0 pv a1b1 a3a5 b1c1
+info depth 7 seldepth 8 multipv 1 score cp -3 nodes 903 tbhits 0 pv a1b1 a3a6 b2d1
+info depth 8 seldepth 9 multipv 1 score cp -3 nodes 1232 tbhits 0 pv a1b1 a3a5 b1c2
+info depth 9 seldepth 12 multipv 1 score cp -8 nodes 4563 tbhits 0 pv a1b1 a3a2
+info depth 10 seldepth 10 multipv 1 score cp -9 nodes 7522 tbhits 0 pv a1b1 h8h7 b2c4 a3a7 c4d2 h7h6 d2e4
+bestmove a1b1 ponder h8h7

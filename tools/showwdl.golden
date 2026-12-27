@@ -1,15 +1,15 @@
 rfish 0.1.0 by the Stockfish developers (see AUTHORS)
 info string Network replica 1: Local memory.
-info depth 1 seldepth 3 multipv 1 score cp 27 wdl 52 942 6 nodes 22 tbhits 0 pv a2a3 a7a6
-info depth 2 seldepth 3 multipv 1 score cp 71 wdl 239 760 1 nodes 120 tbhits 0 pv e2e4 c7c6
-info depth 3 seldepth 5 multipv 1 score cp 42 wdl 92 905 3 nodes 542 tbhits 0 pv b1c3 d7d5 d2d4 c7c6
-info depth 4 seldepth 5 multipv 1 score cp 42 wdl 92 905 3 nodes 593 tbhits 0 pv b1c3 d7d5 d2d4 c7c6
-info depth 5 seldepth 9 multipv 1 score cp 56 wdl 147 851 2 nodes 1182 tbhits 0 pv e2e4 d7d5
-bestmove e2e4 ponder d7d5
+info depth 1 seldepth 3 multipv 1 score cp 25 wdl 48 945 7 nodes 22 tbhits 0 pv a2a3 a7a6
+info depth 2 seldepth 5 multipv 1 score cp 42 wdl 92 905 3 nodes 143 tbhits 0 pv e2e4 d7d5 e4d5 d8d5
+info depth 3 seldepth 5 multipv 1 score cp 41 wdl 87 909 4 nodes 213 tbhits 0 pv e2e4 c7c5
+info depth 4 seldepth 7 multipv 1 score cp 21 wdl 41 951 8 nodes 1012 tbhits 0 pv e2e4 c7c5 c2c3 e7e6
+info depth 5 seldepth 7 multipv 1 score cp 32 wdl 63 932 5 nodes 1210 tbhits 0 pv e2e4 c7c5
+bestmove e2e4 ponder c7c5
 info string Network replica 1: Local memory.
-info depth 1 seldepth 3 multipv 1 score cp 27 nodes 22 tbhits 0 pv a2a3 a7a6
-info depth 2 seldepth 3 multipv 1 score cp 71 nodes 120 tbhits 0 pv e2e4 c7c6
-info depth 3 seldepth 5 multipv 1 score cp 42 nodes 542 tbhits 0 pv b1c3 d7d5 d2d4 c7c6
-info depth 4 seldepth 5 multipv 1 score cp 42 nodes 593 tbhits 0 pv b1c3 d7d5 d2d4 c7c6
-info depth 5 seldepth 9 multipv 1 score cp 56 nodes 1182 tbhits 0 pv e2e4 d7d5
-bestmove e2e4 ponder d7d5
+info depth 1 seldepth 3 multipv 1 score cp 25 nodes 22 tbhits 0 pv a2a3 a7a6
+info depth 2 seldepth 5 multipv 1 score cp 42 nodes 143 tbhits 0 pv e2e4 d7d5 e4d5 d8d5
+info depth 3 seldepth 5 multipv 1 score cp 41 nodes 213 tbhits 0 pv e2e4 c7c5
+info depth 4 seldepth 7 multipv 1 score cp 21 nodes 1012 tbhits 0 pv e2e4 c7c5 c2c3 e7e6
+info depth 5 seldepth 7 multipv 1 score cp 32 nodes 1210 tbhits 0 pv e2e4 c7c5
+bestmove e2e4 ponder c7c5

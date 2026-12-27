@@ -24,24 +24,24 @@ g1h3: 1
 Nodes searched: 20
 
 info string Network replica 1: Local memory.
-info depth 1 seldepth 3 multipv 1 score cp 27 nodes 22 tbhits 0 pv a2a3 a7a6
+info depth 1 seldepth 3 multipv 1 score cp 25 nodes 22 tbhits 0 pv a2a3 a7a6
 bestmove a2a3 ponder a7a6
 info string Network replica 1: Local memory.
-info depth 1 seldepth 3 multipv 1 score cp 27 nodes 22 tbhits 0 pv a2a3 a7a6
+info depth 1 seldepth 3 multipv 1 score cp 25 nodes 22 tbhits 0 pv a2a3 a7a6
 bestmove a2a3 ponder a7a6
 info string Network replica 1: Local memory.
-info depth 1 seldepth 3 multipv 1 score cp 27 nodes 22 tbhits 0 pv a2a3 a7a6
+info depth 1 seldepth 3 multipv 1 score cp 25 nodes 22 tbhits 0 pv a2a3 a7a6
 bestmove a2a3 ponder a7a6
 info string Network replica 1: Local memory.
-info depth 1 seldepth 3 multipv 1 score cp 27 nodes 22 tbhits 0 pv a2a3 a7a6
-info depth 2 seldepth 3 multipv 1 score cp 90 nodes 159 tbhits 0 pv d2d4 c7c6
-info depth 3 seldepth 6 multipv 1 score cp 38 nodes 607 tbhits 0 pv e2e4 c7c6
-info depth 4 seldepth 5 multipv 1 score cp 56 nodes 714 tbhits 0 pv e2e4 c7c5
-info depth 5 seldepth 10 multipv 1 score cp 38 nodes 1515 tbhits 0 pv e2e4 e7e6 d2d4 d7d5 f1b5 c8d7
-info depth 6 seldepth 13 multipv 1 score cp 26 nodes 2995 tbhits 0 pv e2e4 g8f6 b1c3 d7d5 e4d5 f6d5
-bestmove e2e4 ponder g8f6
+info depth 1 seldepth 3 multipv 1 score cp 25 nodes 22 tbhits 0 pv a2a3 a7a6
+info depth 2 seldepth 3 multipv 1 score cp 37 nodes 177 tbhits 0 pv e2e4 c7c5
+info depth 3 seldepth 6 multipv 1 score cp 19 nodes 656 tbhits 0 pv e2e4 e7e5 d2d4 e5d4 d1d4
+info depth 4 seldepth 6 multipv 1 score cp 30 nodes 834 tbhits 0 pv e2e4 c7c5
+info depth 5 seldepth 6 multipv 1 score cp 24 nodes 1126 tbhits 0 pv e2e4 c7c5 d2d4 c5d4
+info depth 6 seldepth 7 multipv 1 score cp 24 nodes 1184 tbhits 0 pv e2e4 c7c5 d2d4 c5d4 d1d4 g8f6
+bestmove e2e4 ponder c7c5
 info string Network replica 1: Local memory.
-info depth 1 seldepth 4 multipv 1 score cp -57 nodes 5 tbhits 0 pv a2a3 d7d5
+info depth 1 seldepth 4 multipv 1 score cp -17 nodes 6 tbhits 0 pv a2a3 d7d5
 bestmove a2a3 ponder d7d5
 
 
@@ -49,103 +49,103 @@ NNUE network contributions (Normalized, White to move)
 +------------+------------+
 |   Bucket   | Evaluation |
 +------------+------------+
-|  0         |  -  3.85   |
-|  1         |  -  2.69   |
-|  2         |  -  0.20   |
-|  3         |  +  0.58   |
-|  4         |  +  2.28   |
-|  5         |  +  1.34   |
-|  6         |  -  2.57   |
-|  7         |  + 10.10   |
-|  8         |  + 12.62   |
-|  9         |  -  2.85   |
-|  10        |  +  1.57   |
-|  11        |  +  0.30   |
-|  12        |  +  2.46   |
-|  13        |  +  0.44   |
-|  14        |  +  1.95   |
-|  15        |  -  4.36   |
-|  16        |  -  3.67   |
-|  17        |  -  4.00   |
-|  18        |  -  3.10   |
-|  19        |  -  0.20   |
-|  20        |  +  5.03   |
-|  21        |  +  5.48   |
-|  22        |  +  4.52   |
-|  23        |  +  5.75   |
-|  24        |  +  6.04   |
-|  25        |  -  0.73   |
-|  26        |  +  0.98   |
-|  27        |  +  0.48   |
-|  28        |  +  1.28   |
-|  29        |  +  3.68   |
-|  30        |  +  0.92   |
-|  31        |  +  0.09   |
-|  32        |  +  1.00   |
-|  33        |  -  0.06   |
-|  34        |  +  2.59   |
-|  35        |  -  2.10   |
-|  36        |  -  2.42   |
-|  37        |  -  2.67   |
-|  38        |  -  4.31   |
-|  39        |  +  0.24   |
-|  40        |  +  5.69   |
-|  41        |  +  6.60   |
-|  42        |  +  4.28   |
-|  43        |  +  6.37   |
-|  44        |  +  4.27   |
-|  45        |  +  0.44   |
-|  46        |  +  0.05   |
-|  47        |  -  0.78   |
-|  48        |  +  0.24   |
-|  49        |  +  2.46   |
-|  50        |  +  0.21   |
-|  51        |  +  0.08   |
-|  52        |  +  0.68   |
-|  53        |  +  0.31   |
-|  54        |  -  2.54   |
-|  55        |  -  3.80   |
-|  56        |  -  3.07   |
-|  57        |  +  5.84   |
-|  58        |  +  6.29   |
-|  59        |  +  6.02   |
-|  60        |  +  0.33   |
-|  61        |  -  0.11   |
-|  62        |  +  0.58   |
-|  63        |  +  0.02   |
-|  64        |  -  0.24   |
-|  65        |  +  0.15   |
-|  66        |  +  0.11   |
-|  67        |  -  0.76   |
-|  68        |  -  6.10   |
-|  69        |  -  5.54   |
-|  70        |  +  4.46   |
-|  71        |  +  5.42   |
-|  72        |  +  4.59   |
-|  73        |  +  0.33   |
-|  74        |  +  0.22   |
-|  75        |  +  0.14   |
-|  76        |  +  0.19   |
-|  77        |  +  0.15   |
-|  78        |  -  4.67   |
-|  79        |  -  6.10   |
-|  80        |  +  6.83   |
-|  81        |  +  5.17   |
-|  82        |  +  0.22   |
-|  83        |  +  0.15   |
-|  84        |  +  0.16   |
-|  85        |  -  4.58   |
-|  86        |  +  5.82   |
-|  87        |  +  0.30   |
-|  88        |  +  0.54   |
-|  89        |  -  2.38   |
-|  90        |  +  7.50   |
-|  91        |  +  0.55   | <-- this bucket is used
+|  0         |  +  0.12   |
+|  1         |  +  0.29   |
+|  2         |     0.00   |
+|  3         |  -  1.09   |
+|  4         |  -  4.25   |
+|  5         |  -  3.65   |
+|  6         |  -  5.09   |
+|  7         |  + 12.72   |
+|  8         |  + 10.52   |
+|  9         |  -  7.44   |
+|  10        |  +  0.37   |
+|  11        |  -  0.09   |
+|  12        |  -  0.20   |
+|  13        |  +  0.11   |
+|  14        |  -  2.07   |
+|  15        |  -  2.84   |
+|  16        |  -  2.00   |
+|  17        |  -  3.20   |
+|  18        |  -  1.68   |
+|  19        |  -  2.72   |
+|  20        |  +  3.95   |
+|  21        |  +  5.40   |
+|  22        |  +  2.45   |
+|  23        |  +  3.24   |
+|  24        |  +  4.37   |
+|  25        |  +  0.17   |
+|  26        |  +  0.44   |
+|  27        |  +  1.00   |
+|  28        |  +  0.46   |
+|  29        |  -  0.58   |
+|  30        |  -  0.52   |
+|  31        |  -  0.03   |
+|  32        |  -  0.72   |
+|  33        |  +  0.23   |
+|  34        |  +  0.40   |
+|  35        |  -  2.78   |
+|  36        |  -  2.96   |
+|  37        |  -  2.02   |
+|  38        |  -  4.40   |
+|  39        |  -  1.07   |
+|  40        |  +  3.49   |
+|  41        |  +  4.90   |
+|  42        |  +  3.86   |
+|  43        |  +  5.01   |
+|  44        |  +  2.67   |
+|  45        |     0.00   |
+|  46        |  +  0.43   |
+|  47        |  -  0.43   |
+|  48        |  +  0.47   |
+|  49        |  -  1.13   |
+|  50        |  +  0.14   |
+|  51        |  +  0.56   |
+|  52        |  +  0.54   |
+|  53        |  +  0.35   |
+|  54        |  -  2.97   |
+|  55        |  -  2.81   |
+|  56        |  -  3.83   |
+|  57        |  +  4.33   |
+|  58        |  +  3.25   |
+|  59        |  +  3.12   |
+|  60        |  -  0.20   |
+|  61        |  +  0.12   |
+|  62        |  -  0.40   |
+|  63        |  +  0.22   |
+|  64        |  -  0.17   |
+|  65        |  +  0.08   |
+|  66        |  +  0.32   |
+|  67        |  -  2.98   |
+|  68        |  -  3.54   |
+|  69        |  -  2.48   |
+|  70        |  +  2.74   |
+|  71        |  +  3.27   |
+|  72        |  +  2.62   |
+|  73        |  -  0.32   |
+|  74        |  -  0.05   |
+|  75        |  -  0.20   |
+|  76        |  +  0.20   |
+|  77        |  +  0.64   |
+|  78        |  -  4.73   |
+|  79        |  -  3.11   |
+|  80        |  +  4.08   |
+|  81        |  +  2.70   |
+|  82        |  +  0.38   |
+|  83        |  +  0.17   |
+|  84        |  +  0.71   |
+|  85        |  -  3.91   |
+|  86        |  +  7.00   |
+|  87        |  +  0.59   |
+|  88        |  +  0.28   |
+|  89        |  -  4.93   |
+|  90        |  +  6.92   |
+|  91        |  +  0.25   | <-- this bucket is used
 +------------+------------+
 
-NNUE evaluation          +155 (side to move, internal units)
-NNUE evaluation        +0.55 (white side)
-Final evaluation      +0.70 (white side) [with scaled NNUE, ...]
+NNUE evaluation          +72 (side to move, internal units)
+NNUE evaluation        +0.25 (white side)
+Final evaluation      +0.32 (white side) [with scaled NNUE, ...]
 
 
 Final evaluation: none (in check)
