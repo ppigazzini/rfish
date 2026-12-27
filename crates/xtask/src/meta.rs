@@ -6,6 +6,7 @@
 //! mechanical rather than remembered — including, in ../mcfish, that the finish line of the
 //! whole port was in no lane at all.
 
+use std::collections::BTreeSet;
 use std::path::Path;
 
 use crate::runner::Outcome;
@@ -147,7 +148,8 @@ const CROSSINGS: &[CrossingEdge] = &[CrossingEdge {
     reason: "TESTS ONLY: the threat recorder is checked against the encoder that consumes it, and a differential is the only thing that can say the two agree",
 }];
 
-/// No module names a zone at or above its own, except where a baseline says why.
+/// No module names a zone at or above its own, except where a baseline says why, and no
+/// modules read each other in a circle.
 ///
 /// **`cargo` cannot answer this.** The crate boundary is checked by the compiler, but this
 /// graph is inside ONE crate and a cycle between modules of one crate builds fine. So the
@@ -162,40 +164,21 @@ pub(crate) fn zone_check() -> Result<Outcome, String> {
     let root = workspace_root().join("crates/rfish-engine/src");
     let rank = |z: &str| ZONES.iter().position(|c| *c == z);
 
-    let mut found: Vec<(String, String, String)> = Vec::new();
-    for zone in ZONES {
-        let mut files = Vec::new();
-        crate::gates::collect_rust(&root.join(zone), &mut files);
-        for file in files {
-            let text =
-                std::fs::read_to_string(&file).map_err(|e| format!("{}: {e}", file.display()))?;
-            let rel = file
-                .strip_prefix(&root)
-                .map(|p| p.to_string_lossy().replace('\\', "/"))
-                .unwrap_or_default();
-            for line in text.lines() {
-                // A doc link is not a dependency. `state/mod.rs` names
-                // `crate::search::worker::SearchWorker` in its header comment, and counting
-                // that as an edge would put a phantom entry in the baseline for ever.
-                if line.trim_start().starts_with("//") {
-                    continue;
-                }
-                for other in ZONES {
-                    if other != zone && line.contains(&format!("crate::{other}")) {
-                        let edge = (zone.to_string(), other.to_string(), rel.clone());
-                        if !found.contains(&edge) {
-                            found.push(edge);
-                        }
-                    }
-                }
+    let zone = |module: &str| module.split("::").next().unwrap_or_default().to_string();
+
+    let modules = crate::modules::read(&root)?;
+    let mut found: BTreeSet<(String, String, String)> = BTreeSet::new();
+    for (name, module) in modules.iter().filter(|(name, _)| rank(&zone(name)).is_some()) {
+        for read in crate::modules::reads(name, crate::modules::Part::WithTests, &modules) {
+            if zone(&read) != zone(name) {
+                found.insert((zone(name), zone(&read), module.file.clone()));
             }
         }
     }
 
     // A crossing is an edge to a zone at or above the reader's own rank.
-    let mut crossings: Vec<&(String, String, String)> =
+    let crossings: Vec<&(String, String, String)> =
         found.iter().filter(|(from, to, _)| rank(to) >= rank(from)).collect();
-    crossings.sort();
 
     let mut problems = Vec::new();
     for (from, to, file) in &crossings {
@@ -215,6 +198,10 @@ pub(crate) fn zone_check() -> Result<Outcome, String> {
         }
     }
 
+    for circle in crate::modules::circles(&modules) {
+        problems.push(format!("CIRCLE each of these reads the others: {}", circle.join(", ")));
+    }
+
     // The reasons are PRINTED, not merely stored. A baseline nobody reads is a list of
     // exemptions that stops being questioned; printing it is what keeps each entry something
     // a reader can disagree with.
@@ -225,7 +212,8 @@ pub(crate) fn zone_check() -> Result<Outcome, String> {
         eprintln!(" \x1b[31m{p}\x1b[0m");
     }
     println!(
-        "zone-check: {} edges across {} zones, {} crossing, {} declared",
+        "zone-check: {} modules, {} edges across {} zones, {} crossing, {} declared",
+        modules.len(),
         found.len(),
         ZONES.len(),
         crossings.len(),
@@ -906,7 +894,15 @@ const MUTANTS: &[Mutant] = &[
         label: "the board zone reads the search zone",
         file: "crates/rfish-engine/src/board/bitboard.rs",
         find: "use crate::board::types::",
-        replace: "use crate::search::tt::Bound as _Zone;\nuse crate::board::types::",
+        replace: "use crate::{search::tt::Bound as _Zone};\nuse crate::board::types::",
+        gate: "zone-check",
+    },
+    Mutant {
+        // Inside one zone, where the row above sees nothing.
+        label: "the position reads the generator that reads it",
+        file: "crates/rfish-engine/src/board/position.rs",
+        find: "use super::zobrist;\n",
+        replace: "use super::movegen as _;\nuse super::zobrist;\n",
         gate: "zone-check",
     },
     Mutant {

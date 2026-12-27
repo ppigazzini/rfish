@@ -282,7 +282,7 @@ cannot check by reading, because both are properties of what the tree does NOT c
 
 | gate | what it proves here | owned by |
 |---|---|---|
-| `zone-check` | no engine module names a zone at or above its own, except where a baseline says why | this page |
+| `zone-check` | no engine module names a zone at or above its own, except where a baseline says why, and no modules read each other in a circle | this page |
 | `unsafe-lint` | the workspace `forbid` is still there, asserted from OUTSIDE the compiler that enforces it | this page |
 | `test` | the whole stack under the gate profile, where `debug_assert!` and overflow checks are on | [tooling-ci.md](tooling-ci.md) |
 | `signature` | the three crates, assembled, search upstream's tree | [tooling-ci.md](tooling-ci.md) |
@@ -310,6 +310,17 @@ reddens it too. Both seen to fail, and `negative-control` carries the first:
 UNDECLARED board -> search in board/bitboard.rs: it names a zone at or above its own, ...
 STALE the baseline still allows search -> platform in search/harness.rs, and that edge is gone. ...
 ```
+
+The gate also refuses **a circle between modules**, inside a zone or across two, with no
+baseline: neither module of one can be read, tested or replaced without the other. It prints
+the members:
+
+```text
+CIRCLE each of these reads the others: board::movegen, board::position
+```
+
+Both checks read every `crate::` and `super::` path outside comments, `use` trees included.
+The circle check leaves out each file's `tests` module.
 
 Each entry's REASON is printed on every run, not merely stored. A baseline nobody reads stops
 being questioned; printing it is what keeps each entry something a reader can disagree with.

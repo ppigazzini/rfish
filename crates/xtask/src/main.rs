@@ -18,6 +18,7 @@ mod devsweep;
 mod fuzz;
 mod gates;
 mod meta;
+mod modules;
 mod net;
 mod oracle;
 mod perf;
@@ -215,7 +216,8 @@ cargo xtask <step> — the rfish build driver
     nnue-check            the network's output equals upstream's, position by position
     tb                    Syzygy discovery, and that an empty path changes nothing
     zone-check            no engine module names a zone at or above its own, except
-                          where a baseline says why -- the direction `cargo` cannot check
+                          where a baseline says why, and no modules read each other in a
+                          circle -- the two directions `cargo` cannot check
     repro-search          node counts repeat across `ucinewgame`, at twenty budgets --
                           the question about what a COMPLETED search leaves for the next
     async-check           stop, ponderhit and quit on a RUNNING search. INVARIANTS, not

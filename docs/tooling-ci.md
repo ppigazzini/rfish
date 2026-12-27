@@ -73,7 +73,7 @@ described, which is the page whose subject it holds; `this page` means the mecha
 | `fingerprint` | does rfish CALL what upstream calls, as often | what happens between the calls | `rfish_upstream_check` | [performance.md](performance.md) |
 | `async-check` | what an INTERRUPTED search leaves | values: an interrupted search ends wherever the clock got to | via `parity` | [shell.md](shell.md) |
 | `repro-search` | what a COMPLETED search leaves for the next one | whether the node counts are RIGHT; and one thread only | via `parity` | [engine-search.md](engine-search.md) |
-| `zone-check` | does any module name a zone at or above its own | a `use` in a block comment; whether an edge is behind `cfg(test)` | via `parity` | [architecture.md](architecture.md) |
+| `zone-check` | does any module name a zone at or above its own, or read one that reads it | a `use` in a block comment; whether an edge is behind `cfg(test)` | via `parity` | [architecture.md](architecture.md) |
 | `lane-coverage` | does every step run somewhere, or say why not | whether the lane that runs it actually asserts anything | via `parity` | this page |
 | `fixture-coverage` | is every fixture classified and every property presented | whether the fixture exercises the property WELL | via `parity` | [shell.md](shell.md) |
 | `docs-lint` | dead links, absent paths, a number or a LIST a gate computes, and every page carrying the gates that hold it | whether a claim is TRUE — only whether it is checkable | `rfish_parity` | [writing.md](writing.md) |
