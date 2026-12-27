@@ -6,3 +6,4 @@
 # One line accepts one edit, so two of the same name in one function take two lines. Prefer a
 # test to a line here. Two reasons hold: the edit computes the same thing (say why), or it
 # moves only what the engine costs, which no test reads.
+crates/rfish-engine/src/search/worker.rs: replace > with >= in SearchWorker::node	the same: with a tb_cardinality of 0, probe_tablebases returns at its count of the men, before it probes

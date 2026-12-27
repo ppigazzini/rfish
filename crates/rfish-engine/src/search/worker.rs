@@ -1930,7 +1930,8 @@ impl SearchWorker {
         if !N::ROOT
             && excluded_move.is_none()
             && self.tb_cardinality > 0
-            && let Some(v) = self.probe_tablebases(depth, ply, alpha, beta, tt, probe)
+            && let Some(v) =
+                self.probe_tablebases(depth, ply, alpha, beta, tt, probe, unadjusted_static_eval)
         {
             match v {
                 TbOutcome::Cutoff(value) => return value,
@@ -3158,6 +3159,7 @@ impl SearchWorker {
         beta: Value,
         tt: &TranspositionTable,
         probe: super::tt::TTProbe,
+        unadjusted_static_eval: Value,
     ) -> Option<TbOutcome> {
         let tb = self.tablebases.as_ref()?;
         let pieces = self.pos.piece_total();
@@ -3217,12 +3219,13 @@ impl SearchWorker {
             || (if bound == Bound::Lower { value >= beta } else { value <= alpha })
         {
             // Stored at a depth that outranks anything the search could reach here: the
-            // answer is exact, so nothing deeper can improve on it.
+            // answer is exact, so nothing deeper can improve on it. The static evaluation goes
+            // with it, or the next visit computes it again.
             tt.store(
                 probe,
                 Move::NONE,
                 value_to_tt(value, ply),
-                VALUE_NONE,
+                unadjusted_static_eval,
                 (depth + 6).min(MAX_PLY as i32 - 1),
                 bound,
                 self.stack[STACK_BASE + ply.index()].tt_pv,
