@@ -233,7 +233,7 @@ impl Engine {
             "isready" => {
                 let _ = writeln!(out, "readyok");
             }
-            "setoption" => self.cmd_setoption(&rest, out),
+            "setoption" => self.cmd_setoption(line, out),
             "ucinewgame" => self.cmd_newgame(out),
             "position" => self.cmd_position(&rest, out),
             "go" => self.cmd_go(&rest, out),
@@ -307,21 +307,34 @@ impl Engine {
         let _ = writeln!(out, "uciok");
     }
 
-    fn cmd_setoption(&mut self, args: &[&str], out: &mut impl Write) {
-        // `setoption name <words...> value <words...>`. Both halves can contain spaces.
+    fn cmd_setoption(&mut self, line: &str, out: &mut impl Write) {
+        // `setoption name <words...> value <rest of the line>`. Both halves can contain spaces.
         //
         // Upstream CONSUMES THE FIRST TOKEN UNCONDITIONALLY -- `is >> token; // Consume the
         // "name" token` -- and never checks that it was the word `name`. Everything up to a
         // `value` token is then the name. Searching for the literal `name` instead made
         // `setoption value 64` report an empty option name, where upstream swallows `value`
         // as the keyword and reports `No such option: 64`.
-        let rest = args.split_first().map_or(&[][..], |(_, rest)| rest);
-        let value_pos = rest.iter().position(|&t| t == "value");
-        let (name_end, value) = match value_pos {
-            Some(i) => (i, rest[i + 1..].join(" ")),
-            None => (rest.len(), String::new()),
-        };
-        let name = rest[..name_end].join(" ");
+        let mut end = 0;
+        let words = line.split_inclusive(|c: char| c.is_ascii_whitespace()).filter_map(|piece| {
+            end += piece.len();
+            let word = piece.trim_ascii_end();
+            (!word.is_empty()).then_some((word, &line[end..]))
+        });
+        let mut name = Vec::new();
+        let mut value = "";
+        // The first two words are the command and `name`.
+        for (word, rest) in words.skip(2) {
+            if word == "value" {
+                value = rest;
+                break;
+            }
+            name.push(word);
+        }
+        let name = name.join(" ");
+        // The value keeps the blanks inside it, which are part of a path, and loses those
+        // around it.
+        let value = value.trim_ascii_start().trim_end_matches([' ', '\t', '\r']);
 
         // Upstream reports only an unknown NAME. A value a known option cannot take is
         // ignored in silence -- its `operator=` validates, returns unchanged, and runs no
@@ -331,7 +344,7 @@ impl Engine {
             let _ = writeln!(out, "No such option: {name}");
             return;
         }
-        if self.options.set(&name, &value) {
+        if self.options.set(&name, value) {
             self.apply_option(&name, out);
         }
     }
@@ -1549,6 +1562,19 @@ mod tests {
         let out = drive(&["setoption name Hash value 32", "setoption name Bogus value 1"]);
         assert!(out.contains("No such option: Bogus"));
         assert!(!out.contains("No such option: Hash"));
+    }
+
+    /// Two blanks in a row belong to the value, the blanks around it do not.
+    #[test]
+    fn setoption_keeps_the_blanks_inside_a_value() {
+        for (line, value) in [
+            ("setoption name NumaPolicy value a  b \t\r", "a  b"),
+            ("setoption   name \t NumaPolicy   value \t c", "c"),
+            ("setoption name NumaPolicy value value  x", "value  x"),
+        ] {
+            let out = drive(&[line]);
+            assert!(out.contains(&format!("invalid value '{value}'")), "{line:?}: {out}");
+        }
     }
 
     #[test]

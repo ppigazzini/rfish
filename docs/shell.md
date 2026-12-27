@@ -136,8 +136,10 @@ engine assigns threads to nodes without pinning them. See [platform.md](platform
 Unknown commands are reported and ignored, never fatal: a GUI sends what it likes, and an
 engine that exits on an unrecognised word is unusable.
 
-`setoption name <words...> value <words...>` splits on the **keywords**, not on position:
-both halves can contain spaces (`Move Overhead`, `Clear Hash`, a Windows `SyzygyPath`).
+`setoption name <words...> value <rest of the line>` splits on the **keywords**, not on
+position: both halves can contain spaces (`Move Overhead`, `Clear Hash`, a Windows
+`SyzygyPath`). A name's words are joined by one space. A value keeps the blanks inside it, since
+a path can hold two in a row, and loses those around it.
 
 Castling notation depends on the dialect: standard chess names the king's destination
 (`e1g1`), Chess960 names the rook's square (`e1h1`), because g1 may already hold a piece.

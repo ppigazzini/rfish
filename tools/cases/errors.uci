@@ -1,6 +1,7 @@
 notacommand
 setoption name NoSuchOption value 1
 setoption name NumaPolicy value 999999
+setoption name NumaPolicy value a  b
 position fen this is not a fen at all
 d
 position startpos moves e2e5
