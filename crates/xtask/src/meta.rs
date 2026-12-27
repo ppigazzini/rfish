@@ -120,9 +120,10 @@ pub(crate) fn lane_coverage() -> Result<Outcome, String> {
 
 /// The zones of `rfish-engine`, in the order they are declared to depend.
 ///
-/// `board` reads nothing, `state` reads `board`, `eval` and `search` read both, `platform`
-/// reads all of them. A module may name a zone BELOW it and not one at or above it.
-const ZONES: [&str; 5] = ["board", "state", "eval", "search", "platform"];
+/// `board` reads nothing, `syzygy` and `state` read `board`, `eval` and `search` read the
+/// ones before them, `platform` reads all of them. A module may name a zone BELOW it and not
+/// one at or above it.
+const ZONES: [&str; 6] = ["board", "syzygy", "state", "eval", "search", "platform"];
 
 /// One edge that crosses the declared direction, and why it is allowed to.
 struct CrossingEdge {
@@ -151,12 +152,6 @@ const CROSSINGS: &[CrossingEdge] = &[
         to: "platform",
         file: "search/fuzz.rs",
         reason: "the harness drives a whole search, which needs a `ThreadPool`; `pub mod fuzz`, so unlike the board edge this one is compiled into every build",
-    },
-    CrossingEdge {
-        from: "search",
-        to: "platform",
-        file: "search/worker.rs",
-        reason: "the worker holds a `TableRegistry` and names its types directly. Upstream inverts this edge with a seam and this port does not, so it is structural rather than incidental — and it is the one the hand-written inventory in docs/architecture.md did not carry until this gate found it",
     },
 ];
 
@@ -887,7 +882,7 @@ const MUTANTS: &[Mutant] = &[
     Mutant {
         // The refusal is still printed, so what goes is the stop.
         label: "a corrupt tablebase no longer stops the engine",
-        file: "crates/rfish-engine/src/platform/syzygy/table.rs",
+        file: "crates/rfish-engine/src/syzygy/table.rs",
         find: "            std::process::exit(1);\n",
         replace: "",
         gate: "tb",

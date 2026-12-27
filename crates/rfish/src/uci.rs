@@ -17,12 +17,12 @@ use rfish_engine::board::position::{Position, START_FEN};
 use rfish_engine::board::types::{CastlingRights, Color, Ply};
 use rfish_engine::eval::nnue;
 use rfish_engine::platform::numa::{self, NumaConfig, NumaIndex};
-use rfish_engine::platform::syzygy::TableRegistry;
 use rfish_engine::platform::threads::ThreadPool;
 use rfish_engine::search::score;
 use rfish_engine::search::tt::TranspositionTable;
 use rfish_engine::search::worker::{DepthReport, InfoSink, SearchResult};
 use rfish_engine::state::{Limits, SearchOptions};
+use rfish_engine::syzygy::TableRegistry;
 
 use crate::bench::{BenchEntry, BenchSpec, parse_entry};
 use crate::options::Options;
@@ -484,9 +484,7 @@ impl Engine {
             &self.tablebases,
             self.options.spin("SyzygyProbeDepth") as i32,
             self.options.spin("SyzygyProbeLimit") as u32,
-            rfish_engine::platform::syzygy::Rule50::from_option(
-                self.options.check("Syzygy50MoveRule"),
-            ),
+            rfish_engine::syzygy::Rule50::from_option(self.options.check("Syzygy50MoveRule")),
         );
     }
 

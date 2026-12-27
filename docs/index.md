@@ -14,8 +14,8 @@ Each owns a zone of the source and is the live claim about it.
 | [engine-search.md](engine-search.md) | `crates/rfish-engine/src/search/` — TT, histories, move picker, search, time | search |
 | [engine-eval.md](engine-eval.md) | `crates/rfish-engine/src/eval/` — the NNUE forward pass and the classical fallback | evaluation and NNUE |
 | [multithreading.md](multithreading.md) | `crates/rfish-engine/src/platform/threads.rs` — Lazy-SMP without a pool | threading |
-| [tablebases.md](tablebases.md) | `crates/rfish-engine/src/platform/syzygy/` — the Syzygy prober | tablebase probing |
-| [platform.md](platform.md) | `crates/rfish-engine/src/platform/` — the worker set, the NUMA topology, the prober, and what is deliberately absent | the host: NUMA, allocation, what `std` does not expose |
+| [tablebases.md](tablebases.md) | `crates/rfish-engine/src/syzygy/` — the Syzygy prober | tablebase probing |
+| [platform.md](platform.md) | `crates/rfish-engine/src/platform/` — the worker set, the NUMA topology, and what is deliberately absent | the host: NUMA, allocation, what `std` does not expose |
 | [shell.md](shell.md) | `crates/rfish/src/` — UCI transport, options, benchmark | the UCI surface and options |
 | [idiomatic-rust.md](idiomatic-rust.md) | the pattern-by-pattern translation, and the measurement laws | anyone translating a construct, or hand-optimising one |
 | [type-design.md](type-design.md) | the value domain: what each type means, why it has that shape, and what it does not promise | anyone adding a type or changing an encoding |

@@ -1,6 +1,6 @@
 # Architecture
 
-rfish is three crates and five zones. This page is the map; each zone's own page is the
+rfish is three crates and six zones. This page is the map; each zone's own page is the
 detail.
 
 ```
@@ -23,7 +23,7 @@ page is the detail; this is the index into them.
 
 | Module | Owns |
 |---|---|
-| `lib.rs` | the five zone modules, the `portable_simd` feature gate, and the crate's re-exports |
+| `lib.rs` | the six zone modules, the `portable_simd` feature gate, and the crate's re-exports |
 | `board/types.rs` | the value domain: `Color`, `Square`, `Piece`, `Move`, `Value`, the key spaces |
 | `board/bitboard.rs`, `board/attacks.rs` | square sets, and the magic and leaper attack tables |
 | `board/zobrist.rs` | the hash words, built by a `const fn` at compile time |
@@ -31,6 +31,7 @@ page is the detail; this is the index into them.
 | `board/movegen.rs` | the generators, `perft`, and UCI move notation |
 | `board/cuckoo.rs` | van Kervinck's tables: which one move would repeat a position |
 | `board/threats.rs` | the threat and pawn-pair features a move creates and destroys |
+| `syzygy/` | discovery, the pairs decoder, the index, and the WDL and DTZ probes |
 | `state/mod.rs` | what crosses the zone boundary: `Limits`, `RootMove`, the shared signals |
 | `state/keys.rs` | the history keys a stack frame stores: `CaptureKey`, `ContKey`, `CorrKey` |
 | `search/worker.rs` | `SearchWorker`, iterative deepening, alpha-beta, quiescence |
@@ -42,7 +43,6 @@ page is the detail; this is the index into them.
 | `eval/classical.rs` | the no-net fallback, and scaffolding with a deletion date |
 | `platform/threads.rs` | the worker set, the scoped search, the best-move vote |
 | `platform/numa.rs` | the topology, upstream's policies, and the distribution report |
-| `platform/syzygy/` | discovery, the pairs decoder, the index, and the WDL and DTZ probes |
 | `crates/rfish/src/uci.rs` | the transport: the reader thread, the command table, the info lines |
 | `crates/rfish/src/options.rs` | the option model and the `uci` handshake |
 | `crates/rfish/src/bench.rs`, `crates/rfish/src/speedtest.rs` | the anchor's benchmark, and the throughput report |
@@ -102,7 +102,7 @@ flowchart TD
     PO["board/position.rs — do_move / undo_move"]
     TT["search/tt.rs — probe / store"]
     EV["eval/ — evaluate, then nnue/"]
-    TB["platform/syzygy/ — the WDL and DTZ probes"]
+    TB["syzygy/ — the WDL and DTZ probes"]
     V["platform/threads.rs — elect: the best-move vote"]
 
     R -->|signals| P
@@ -163,12 +163,14 @@ plainly because it is invisible: **the gate that does not exist is the point**.
       |            |              |
       +----> state |              |
       |            |              |
+      +----> syzygy|              |
+      |            |              |
       +------------+--> board <---+
 ```
 
-That is the **declared** direction: `board` reads nothing, `state` reads `board`, `eval` and
-`search` read both, `search` also reads `eval`, `platform` reads all of them, and the shell
-reads the engine — each zone may name only the ones before it in `ZONES`
+That is the **declared** direction: `board` reads nothing, `syzygy` and `state` read `board`,
+`eval` reads `board` and `state`, `search` reads those four, `platform` reads all of them, and
+the shell reads the engine — each zone may name only the ones before it in `ZONES`
 (`crates/xtask/src/meta.rs`). The
 consequence that matters is that **perft is a complete test of the board zone**, because
 nothing below it can influence it.
@@ -181,14 +183,14 @@ too, because a baseline outliving its edge is an excuse. Recompute it rather tha
 list — the gate does exactly this, and the reasons below are what it prints:
 
 ```sh
-cd crates/rfish-engine/src && for z in board state eval search platform; do
+cd crates/rfish-engine/src && for z in board syzygy state eval search platform; do
     printf '%-9s -> ' "$z"
-    grep -rhoE 'use crate::(board|state|eval|search|platform)' "$z"/ |
+    grep -rhoE 'use crate::(board|syzygy|state|eval|search|platform)' "$z"/ |
         sort -u | sed 's/use crate:://' | tr '\n' ' '; echo
 done
 ```
 
-**Three** edges cross the declared direction, and they are not the same kind of thing. The list
+**Two** edges cross the declared direction, and they are not the same kind of thing. The list
 below is `zone-check`'s baseline, `CROSSINGS` in `crates/xtask/src/meta.rs`, which the gate
 prints on every run; read it there rather than trusting this copy.
 
@@ -201,16 +203,7 @@ prints on every run; read it there rather than trusting this copy.
   search, which is the point of the harness. It is declared `pub mod fuzz`, not
   `#[cfg(test)] mod fuzz`, so unlike the first case this edge is compiled into every build.
 
-- **`search` reads `platform` a second time, and this one is not a harness.** `search/worker.rs`
-  holds an `Option<Arc<TableRegistry>>` and names `platform::syzygy`'s `Rule50`, `RankDtz` and
-  `RankedRootMove` directly, so the search's own type depends on the platform zone in every
-  shipped build. Upstream inverts
-  this edge with a seam — a small table of function pointers the host fills in — and this port
-  does not, which makes it **structural rather than incidental**: closing it is a design change
-  with a measurable cost, since the tablebase probe is the one seam that sits on the node path.
-  It is recorded rather than fixed.
-
-None of the three is load-bearing for the search. The gate is what notices a fourth: the sibling
+Neither is load-bearing for the search. The gate is what notices a third: the sibling
 C port runs a link-time zone check and the golden runs `depcheck.sh` and `linkcheck.sh` against
 a baseline that expires in both directions, and rfish has the same property from
 `cargo xtask zone-check`, in `parity`.
@@ -302,16 +295,14 @@ cannot check by reading, because both are properties of what the tree does NOT c
 cargo xtask zone-check
 ```
 
-`rfish-engine`'s five zones have a declared dependency direction — `board` reads nothing,
-`state` reads `board`, `eval` and `search` read both, `search` also reads `eval`, `platform`
+`rfish-engine`'s six zones have a declared dependency direction — `board` reads nothing,
+`syzygy` and `state` read `board`, `eval` and `search` read the ones before them, `platform`
 reads all of them — and the consequence that matters is that **perft is a complete test of the
 board zone**, because nothing below it can influence it. The crate boundary is checked by the
 compiler; this graph is inside ONE crate, where a cycle between modules builds fine.
 
 Without the gate it is a property a reviewer maintains, and a hand-written inventory of what
-crosses misses an edge as quietly as it records one: `search/worker.rs` naming
-`platform::syzygy`'s types in every shipped build is the edge such an inventory missed, and the
-gate's first run is what found it.
+crosses misses an edge as quietly as it records one.
 
 The baseline **expires in both directions**, which is the half that makes a baseline worth
 having: an undeclared crossing reddens the gate, and a declared crossing whose edge is gone

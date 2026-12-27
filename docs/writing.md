@@ -121,12 +121,12 @@ lands, and nobody knows which claim broke better than the person who broke it.
 
 | page | owns | temperature |
 | --- | --- | --- |
-| [architecture.md](architecture.md) | the three crates, five zones, the dependency direction | warm — the crate boundary is checked by the compiler, so it moves rarely |
+| [architecture.md](architecture.md) | the three crates, six zones, the dependency direction | warm — the crate boundary is checked by the compiler, so it moves rarely |
 | [engine-board.md](engine-board.md) | `crates/rfish-engine/src/board/` | hot |
 | [engine-search.md](engine-search.md) | `crates/rfish-engine/src/search/` | hot — the addressing is rfish's own, and per-node work is where the campaigns land |
 | [engine-eval.md](engine-eval.md) | `crates/rfish-engine/src/eval/` and the measurement ledger | hot — the classical term is scaffolding awaiting deletion, and the NNUE numbers move with every perf commit |
 | [multithreading.md](multithreading.md) | Lazy-SMP, the worker set, the best-move vote | warm |
-| [tablebases.md](tablebases.md) | `crates/rfish-engine/src/platform/syzygy/` | warm — the prober is ported and gated; the open items are table DATA, not code |
+| [tablebases.md](tablebases.md) | `crates/rfish-engine/src/syzygy/` | warm — the prober is ported and gated; the open items are table DATA, not code |
 | [platform.md](platform.md) | `crates/rfish-engine/src/platform/` | warm — NUMA pinning is impossible here, not pending |
 | [shell.md](shell.md) | `crates/rfish/src/` | warm |
 | [idiomatic-rust.md](idiomatic-rust.md) | the Rust patterns, the falsified list, the measured shapes | cold as prose, append-only as a ledger |

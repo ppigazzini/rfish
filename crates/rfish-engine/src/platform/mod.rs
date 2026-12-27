@@ -1,4 +1,4 @@
-//! Platform services: the worker set, the NUMA topology, and the tablebase prober.
+//! Platform services: the worker set and the NUMA topology.
 //!
 //! This is the runtime that HOSTS the engine rather than a layer beneath it, which is why it
 //! may read the board, the search and the evaluation and they may not read it.
@@ -23,5 +23,4 @@
 //! See `docs/platform.md`.
 
 pub mod numa;
-pub mod syzygy;
 pub mod threads;

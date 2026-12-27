@@ -17,10 +17,11 @@
 //! # Zones
 //!
 //! - [`board`] — the value domain, bitboards, attacks, position, move generation.
+//! - [`syzygy`] — the tablebase prober.
 //! - [`state`] — the state blocks the search and the evaluation share.
 //! - [`eval`] — the NNUE network and its incremental accumulator.
 //! - [`search`] — the search, the move picker, the histories, the transposition table.
-//! - [`platform`] — threads, timing, memory, and the Syzygy prober.
+//! - [`platform`] — the worker set and the NUMA topology.
 //!
 //! Reading order is `docs/architecture.md`.
 
@@ -37,6 +38,7 @@ pub mod eval;
 pub mod platform;
 pub mod search;
 pub mod state;
+pub mod syzygy;
 
 pub use board::position::Position;
 pub use board::types::{Color, Move, Piece, PieceType, Square, Value};

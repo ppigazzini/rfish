@@ -331,10 +331,10 @@ pub struct SearchWorker {
     /// Per-thread evaluation buffers, so a search allocates nothing per node.
     scratch: Scratch,
     /// The tablebases, shared read-only across every thread.
-    tablebases: Option<Arc<crate::platform::syzygy::TableRegistry>>,
+    tablebases: Option<Arc<crate::syzygy::TableRegistry>>,
     tb_probe_depth: i32,
     tb_probe_limit: u32,
-    tb_use_rule50: crate::platform::syzygy::Rule50,
+    tb_use_rule50: crate::syzygy::Rule50,
     /// The piece count the in-search probe is still willing to answer at. Zero once the
     /// root ranking has settled the game and further probing would only cost time.
     tb_cardinality: u32,
@@ -357,7 +357,7 @@ impl core::fmt::Debug for SearchWorker {
 #[derive(Debug, Default)]
 struct ExtensionRanking {
     /// Every legal move with its rank and score, or nothing when `in_tb` is false.
-    moves: Vec<crate::platform::syzygy::RankedRootMove>,
+    moves: Vec<crate::syzygy::RankedRootMove>,
     /// Whether the tables ranked the position at all.
     in_tb: bool,
     /// Whether DTZ did, rather than WDL alone: only then is there a distance to follow.
@@ -365,7 +365,7 @@ struct ExtensionRanking {
 }
 
 impl ExtensionRanking {
-    fn of(&self, mv: Move) -> Option<&crate::platform::syzygy::RankedRootMove> {
+    fn of(&self, mv: Move) -> Option<&crate::syzygy::RankedRootMove> {
         self.moves.iter().find(|r| r.mv == mv)
     }
 
@@ -434,7 +434,7 @@ impl SearchWorker {
             tablebases: None,
             tb_probe_depth: 1,
             tb_probe_limit: 7,
-            tb_use_rule50: crate::platform::syzygy::Rule50::Apply,
+            tb_use_rule50: crate::syzygy::Rule50::Apply,
             tb_cardinality: 0,
             root_in_tb: false,
         };
@@ -443,7 +443,7 @@ impl SearchWorker {
     }
 
     /// Point this worker at a tablebase registry, or at none.
-    pub fn set_tablebases(&mut self, tb: Option<Arc<crate::platform::syzygy::TableRegistry>>) {
+    pub fn set_tablebases(&mut self, tb: Option<Arc<crate::syzygy::TableRegistry>>) {
         self.tablebases = tb;
     }
 
@@ -460,7 +460,7 @@ impl SearchWorker {
         &mut self,
         probe_depth: i32,
         probe_limit: u32,
-        use_rule50: crate::platform::syzygy::Rule50,
+        use_rule50: crate::syzygy::Rule50,
     ) {
         self.tb_probe_depth = probe_depth;
         self.tb_probe_limit = probe_limit;
@@ -3274,9 +3274,9 @@ impl SearchWorker {
         // When mate is the only zeroing move, DTZ IS distance to mate, so ranking by it
         // costs nothing and produces the shortest win rather than any win.
         let rank_dtz = if self.pos.dtz_is_dtm() {
-            crate::platform::syzygy::RankDtz::Yes
+            crate::syzygy::RankDtz::Yes
         } else {
-            crate::platform::syzygy::RankDtz::No
+            crate::syzygy::RankDtz::No
         };
         let mut dtz_available = true;
         let mut ranked = tb.root_probe(&self.pos, self.tb_use_rule50, rank_dtz);
@@ -3422,7 +3422,7 @@ impl SearchWorker {
         // Step 1: walk while the tables still rank each PV move top.
         while ply < pv.len() {
             let pv_move = pv[ply];
-            let ranking = self.rank_for_extension(&tb, &pos, crate::platform::syzygy::RankDtz::No);
+            let ranking = self.rank_for_extension(&tb, &pos, crate::syzygy::RankDtz::No);
             // A ply the tables do not cover ranks every move alike, so the walk goes on: a PV
             // can enter the tables several plies down.
             if !ranking.keeps_the_result(pv_move) {
@@ -3490,7 +3490,7 @@ impl SearchWorker {
 
             // Ranked by distance this time: the winner wants the shortest win, and the
             // loser the longest defeat, which is the same ordering seen from each side.
-            let ranking = self.rank_for_extension(&tb, &pos, crate::platform::syzygy::RankDtz::Yes);
+            let ranking = self.rank_for_extension(&tb, &pos, crate::syzygy::RankDtz::Yes);
             if !ranking.in_tb {
                 break;
             }
@@ -3533,9 +3533,9 @@ impl SearchWorker {
     /// right on the board.
     fn rank_for_extension(
         &self,
-        tb: &crate::platform::syzygy::TableRegistry,
+        tb: &crate::syzygy::TableRegistry,
         pos: &Position,
-        rank_dtz: crate::platform::syzygy::RankDtz,
+        rank_dtz: crate::syzygy::RankDtz,
     ) -> ExtensionRanking {
         if pos.piece_total() > tb.max_cardinality().min(self.tb_probe_limit)
             || pos.can_castle(crate::board::types::CastlingRights::ANY)
@@ -3549,9 +3549,9 @@ impl SearchWorker {
         // equally top-ranked, never truncates, and shows the search's line where upstream
         // shows the tables' shortest.
         let rank_dtz = if rank_dtz.wanted() || pos.dtz_is_dtm() {
-            crate::platform::syzygy::RankDtz::Yes
+            crate::syzygy::RankDtz::Yes
         } else {
-            crate::platform::syzygy::RankDtz::No
+            crate::syzygy::RankDtz::No
         };
         if let Some(moves) = tb.root_probe(pos, self.tb_use_rule50, rank_dtz) {
             return ExtensionRanking { moves, in_tb: true, dtz_ranked: true };
@@ -3971,7 +3971,7 @@ mod tests {
     /// A helper that `Threads` adds probes under the options already set, not the defaults.
     #[test]
     fn an_added_worker_adopts_the_probe_limits() {
-        use crate::platform::syzygy::Rule50;
+        use crate::syzygy::Rule50;
         let mut main = SearchWorker::new(0, SharedState::new());
         main.set_tb_limits(9, 3, Rule50::Ignore);
         let mut added = SearchWorker::new(1, SharedState::new());
@@ -3991,13 +3991,13 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("rfish-wdl-only-{}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("a scratch directory");
         std::fs::copy(tables, dir.join("KRvK.rtbw")).expect("the table copies");
-        let tb = crate::platform::syzygy::TableRegistry::discover(&dir.display().to_string());
+        let tb = crate::syzygy::TableRegistry::discover(&dir.display().to_string());
 
         let fen = "8/8/8/2k5/3R4/5K2/8/8 w - - 94 150";
         let mut w = SearchWorker::new(0, SharedState::new());
         w.pos = Position::from_fen(fen, false).expect("valid");
         w.set_tablebases(Some(Arc::new(tb)));
-        w.set_tb_limits(1, 7, crate::platform::syzygy::Rule50::Ignore);
+        w.set_tb_limits(1, 7, crate::syzygy::Rule50::Ignore);
         let named = |pos: &Position, uci: &str| {
             let legal = generate_legal(pos);
             *legal.iter().find(|m| format!("{m:?}") == uci).expect("a legal move")

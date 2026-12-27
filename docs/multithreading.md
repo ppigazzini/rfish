@@ -48,7 +48,7 @@ See [idiomatic-rust.md](idiomatic-rust.md) §3.
 
 Nothing else crosses a thread boundary, and the search takes no lock. The one place a search
 thread can wait is a tablebase file's one-time load: `TbTable::loaded` in
-`platform/syzygy/table.rs` holds it in a `OnceLock`, so of two threads that probe the table at
+`syzygy/table.rs` holds it in a `OnceLock`, so of two threads that probe the table at
 once one reads the file and the other waits.
 
 ## The threads vote

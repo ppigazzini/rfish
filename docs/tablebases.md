@@ -1,6 +1,6 @@
 # Tablebases
 
-`crates/rfish-engine/src/platform/syzygy/` — the Syzygy prober: discovery, the compressed
+`crates/rfish-engine/src/syzygy/` — the Syzygy prober: discovery, the compressed
 value stream, the index computation, and the WDL and DTZ probes.
 
 Golden: `Stockfish/src/syzygy/tbprobe.cpp`.
@@ -41,7 +41,7 @@ Each table has **two** keys, one per side being the stronger. A file stores `KRv
 `KvKR`, so a position where the lone king is White is mirrored before the lookup. That path
 has its own entries in the battery, because nothing else reaches it. `TableRegistry` maps both
 keys to one slot through `by_key`, a `HashMap` over the whole material key, so there is no
-fixed bucket count to exhaust (`platform/syzygy/mod.rs`).
+fixed bucket count to exhaust (`syzygy/mod.rs`).
 
 ## The index is where the compactness lives
 
@@ -331,7 +331,7 @@ given. That covers a length the format cannot have, a bad magic, and a header or
 parse refuses. A file that is not there is not an error: the probe answers `Fail` and the
 search carries on.
 
-`platform::syzygy::fuzz` mutates a **real** table's bytes, writes them to a `.rtbw`/`.rtbz`,
+`syzygy::fuzz` mutates a **real** table's bytes, writes them to a `.rtbw`/`.rtbz`,
 and probes through discovery, the magic and size checks, the group set-up, the index
 arithmetic and both the WDL and DTZ decoders — the engine's own path, not a stand-in for it.
 Seeding from a table that parses is the point: a random blob dies at the magic number and
@@ -367,7 +367,7 @@ value** they so carefully deliver. Every row of the table bounds an *index* into
 None of them bounds what comes back out. `decompress` returns `min_sym_len` verbatim on the
 single-value path — a raw header byte — so a stored 255 leaves `map_score` as a WDL score of
 253, and no index was ever out of range on the way. A WDL file holds five outcomes, so
-[`Wdl::from_stored`](../crates/rfish-engine/src/platform/syzygy/probe.rs) refuses anything
+[`Wdl::from_stored`](../crates/rfish-engine/src/syzygy/probe.rs) refuses anything
 else and the probe answers `Fail`, exactly as it does for a table that is not there: the
 probe has met one bad value there, not a file it can refuse.
 

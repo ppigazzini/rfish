@@ -61,7 +61,7 @@ state. Check the state against the tree before acting on it:
   `crates/rfish-engine/src/eval/classical.rs` is now only the fallback for a run with NO net
   on disk. It is **scaffolding with a scheduled deletion date**: do not tune it, do not
   extend it, and do not let it acquire callers NNUE will not satisfy.
-- **Syzygy** — **ported and verified.** `crates/rfish-engine/src/platform/syzygy/` holds
+- **Syzygy** — **ported and verified.** `crates/rfish-engine/src/syzygy/` holds
   the whole prober: discovery, the Recursive-Pairing decoder, the index computation, and
   the WDL and DTZ probes, and the root ranking feeds the search: `rank_root_moves` orders the
   root moves through `root_probe` and switches the in-search probe off once the tables have

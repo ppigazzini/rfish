@@ -682,7 +682,7 @@ discharge the in-range arguments this port currently makes in doc-comments. None
   several places and were reproduced here against a pristine upstream build. They are facts
   about chess, not about any engine.
 - **Syzygy tablebases** — <https://github.com/syzygy1/tb>. The table format and the naming
-  convention the prober in `crates/rfish-engine/src/platform/syzygy/` recognises.
+  convention the prober in `crates/rfish-engine/src/syzygy/` recognises.
 
 ## Terms
 

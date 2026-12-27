@@ -152,7 +152,7 @@ fn one_round(rng: &mut Rng, dir: &std::path::Path, source: &std::path::Path) -> 
     let answered = parsed
         && (registry.probe_wdl(&pos).is_ok()
             | registry.probe_dtz(&pos).is_ok()
-            | registry.root_probe_wdl(&pos, crate::platform::syzygy::Rule50::Apply).is_some());
+            | registry.root_probe_wdl(&pos, crate::syzygy::Rule50::Apply).is_some());
     Some(Reach { parsed, dtz, answered })
 }
 

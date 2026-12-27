@@ -118,9 +118,9 @@ plugins:
           - engine-search.md: "`crates/rfish-engine/src/search/` — TT, histories, move picker, search, time"
           - engine-eval.md: "`crates/rfish-engine/src/eval/` — the NNUE forward pass and the classical fallback"
           - multithreading.md: "`crates/rfish-engine/src/platform/threads.rs` — Lazy-SMP without a pool"
-          - tablebases.md: "`crates/rfish-engine/src/platform/syzygy/` — the Syzygy prober"
+          - tablebases.md: "`crates/rfish-engine/src/syzygy/` — the Syzygy prober"
         Runtime:
-          - platform.md: "`crates/rfish-engine/src/platform/` — the worker set, the NUMA topology, the prober, and what is deliberately absent"
+          - platform.md: "`crates/rfish-engine/src/platform/` — the worker set, the NUMA topology, and what is deliberately absent"
           - shell.md: "`crates/rfish/src/` — UCI transport, options, benchmark"
         Practice:
           - idiomatic-rust.md: "the pattern-by-pattern translation, and the measurement laws"

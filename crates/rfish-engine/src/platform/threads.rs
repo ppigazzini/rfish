@@ -120,10 +120,10 @@ impl ThreadPool {
     /// when it is consulted.
     pub fn set_tablebases(
         &mut self,
-        tb: &Option<Arc<crate::platform::syzygy::TableRegistry>>,
+        tb: &Option<Arc<crate::syzygy::TableRegistry>>,
         probe_depth: i32,
         probe_limit: u32,
-        use_rule50: crate::platform::syzygy::Rule50,
+        use_rule50: crate::syzygy::Rule50,
     ) {
         for w in &mut self.workers {
             w.set_tablebases(tb.clone());

@@ -3,18 +3,17 @@
 `crates/rfish-engine/src/platform/` — the runtime that **hosts** the engine, rather than a
 layer beneath it. That direction is why this zone may read the board, the search and the
 evaluation while none of them may read it — except where `zone-check`'s baseline says why,
-and `search` does, twice: see [architecture.md](architecture.md).
+and `search` does, once: see [architecture.md](architecture.md).
 
 ## What is here
 
-Three modules, two of which have their own page because their subject is bigger than the
-platform question they answer:
+Two modules. The worker set has its own page, because its subject is bigger than the
+platform question it answers:
 
 | Module | Owns | Detail |
 |---|---|---|
 | `threads.rs` | the worker set, the scoped search, the best-move vote | [multithreading.md](multithreading.md) |
 | `numa.rs` | the topology, upstream's three auto policies, the `NumaPolicy` syntax, the distribution | below |
-| `syzygy/` | discovery, the pairs decoder, the index computation, the WDL and DTZ probes | [tablebases.md](tablebases.md) |
 
 **`numa.rs` reads the machine out of the filesystem, and that is the whole trick.** Upstream
 discovers the same facts through `sched_getaffinity` and `GetNumaProcessorNodeEx`, which are

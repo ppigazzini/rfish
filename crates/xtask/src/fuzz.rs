@@ -11,7 +11,7 @@
 //! - the search itself, in `rfish_engine::search::fuzz`, reached in-process because that is
 //!   the only way to spend a budget on movegen, the move picker, the transposition table,
 //!   pruning, qsearch and the accumulator rather than on tokenising;
-//! - the TABLEBASE PARSE, in `rfish_engine::platform::syzygy::fuzz`, which is the only input
+//! - the TABLEBASE PARSE, in `rfish_engine::syzygy::fuzz`, which is the only input
 //!   here that is a binary FILE rather than text. Both sibling ports fuzz it -- ../mcfish with
 //!   a dedicated lane, ../zfish with its own targets -- and it is the surface where a bad byte
 //!   becomes an index rather than a rejected token. It found six panics on the day it was
@@ -311,7 +311,7 @@ pub(crate) fn fuzz(args: &[&str]) -> Result<Outcome, String> {
     // mean making them public for the benefit of a harness.
     for (name, filter, what) in [
         ("search", "search::fuzz::tests::soak", "the search soak"),
-        ("tablebase parse", "platform::syzygy::fuzz::tests::tb_parse_soak", "the tablebase soak"),
+        ("tablebase parse", "syzygy::fuzz::tests::tb_parse_soak", "the tablebase soak"),
     ]
     .into_iter()
     .filter(|(name, _, _)| {

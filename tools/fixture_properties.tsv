@@ -71,7 +71,7 @@ option-uci-showwdl-turned-back-off	crates/rfish/src/uci.rs	tools/cases/showwdl.u
 option-uci-showwdl	crates/rfish-engine/src/search/score.rs	tools/cases/multipv.uci	setoption name UCI_ShowWDL value true
 option-uci-chess960	crates/rfish-engine/src/board/position.rs	tools/cases/chess960.uci	setoption name UCI_Chess960 value true
 option-uci-chess960-turned-back-off	crates/rfish-engine/src/board/position.rs	tools/cases/chess960.uci	setoption name UCI_Chess960 value false
-option-syzygypath	crates/rfish-engine/src/platform/syzygy/mod.rs	tools/cases/tbpv.uci	setoption name SyzygyPath value syzygy
+option-syzygypath	crates/rfish-engine/src/syzygy/mod.rs	tools/cases/tbpv.uci	setoption name SyzygyPath value syzygy
 ucinewgame-clears-state	crates/rfish-engine/src/search/tt.rs	tools/cases/search.uci	\nucinewgame\n
 
 # --- castling: the rights notation, and the four ways a castle is refused -------------------
@@ -113,23 +113,23 @@ eval-pawn-endgame	crates/rfish-engine/src/eval/nnue/mod.rs	tools/cases/eval.uci	
 eval-middlegame-with-a-hanging-piece	crates/rfish-engine/src/eval/nnue/mod.rs	tools/cases/eval.uci	r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5Q2
 
 # --- the tablebase probe, and the PV walked out of a won position ----------------------------
-tb-root-probe-wins	crates/rfish-engine/src/platform/syzygy/mod.rs	tools/cases/tbpv.uci	8/8/8/8/8/4k3/8/4K2R w
+tb-root-probe-wins	crates/rfish-engine/src/syzygy/mod.rs	tools/cases/tbpv.uci	8/8/8/8/8/4k3/8/4K2R w
 tb-pv-ends-on-a-draw-with-the-rule-off	crates/rfish-engine/src/search/worker.rs	tools/cases/tbrule50.uci	moves c5c6 c8b8 c6b5 b8c8 b5c6 c8b8 c6c5
-option-syzygy50moverule-off	crates/rfish-engine/src/platform/syzygy/mod.rs	tools/cases/tbrule50.uci	setoption name Syzygy50MoveRule value false
+option-syzygy50moverule-off	crates/rfish-engine/src/syzygy/mod.rs	tools/cases/tbrule50.uci	setoption name Syzygy50MoveRule value false
 options-that-forget-the-game	crates/rfish-engine/src/platform/threads.rs	tools/cases/optionclears.uci	setoption name Threads value 1
 tb-root-losing-moves-searched-as-one-group	crates/rfish-engine/src/search/worker.rs	tools/cases/tbpv.uci	8/4k3/8/8/1R6/8/8/4K3 b
 ucinewgame-rescans-the-tables	crates/rfish/src/uci.rs	tools/cases/tbpv.uci	setoption name Clear Hash
 tb-pv-enters-the-tables-below-the-root	crates/rfish-engine/src/search/worker.rs	tools/cases/tbpv.uci	1k6/1P6/2P5/8/K7/8/8/8 w
-tb-pv-extended-to-mate	crates/rfish-engine/src/platform/syzygy/mod.rs	tools/cases/tbpv.uci	8/8/8/8/8/4k3/4p3/4K3 w
+tb-pv-extended-to-mate	crates/rfish-engine/src/syzygy/mod.rs	tools/cases/tbpv.uci	8/8/8/8/8/4k3/4p3/4K3 w
 
 # --- the warm-game replay, which is a WORKLOAD rather than a corpus of positions --------------
 warm-game-move-list	crates/xtask/src/perf.rs	tools/cases/warm.moves	e2e4 e7e5 g1f3
 
 # --- the two reference corpora, which are read by a gate rather than piped at the engine ------
 nnue-differential-positions	crates/rfish-engine/src/eval/nnue/mod.rs	tools/cases/eval.fens	rnbqkbnr/pppppppp
-syzygy-differential-positions	crates/rfish-engine/src/platform/syzygy/mod.rs	tools/cases/tb.fens	4k3/8/8/8/8/8/8/Q3K3 w
-syzygy-dtz-remap	crates/rfish-engine/src/platform/syzygy/probe.rs	tools/cases/tb4.fens	4K3/8/3p4/3P4/8/6k1/8/8 w
-syzygy-symmetric-pawn-mirror	crates/rfish-engine/src/platform/syzygy/probe.rs	tools/cases/tb4.fens	8/3k4/8/1K4p1/6P1/8/8/8 b
-syzygy-cursed-win	crates/rfish-engine/src/platform/syzygy/probe.rs	tools/cases/tbcursed.uci	8/8/8/3k4/p7/8/2N5/N3K3 w
-syzygy-blessed-loss	crates/rfish-engine/src/platform/syzygy/probe.rs	tools/cases/tbcursed.uci	n3k3/2n5/8/3K4/P7/8/8/8 w
+syzygy-differential-positions	crates/rfish-engine/src/syzygy/mod.rs	tools/cases/tb.fens	4k3/8/8/8/8/8/8/Q3K3 w
+syzygy-dtz-remap	crates/rfish-engine/src/syzygy/probe.rs	tools/cases/tb4.fens	4K3/8/3p4/3P4/8/6k1/8/8 w
+syzygy-symmetric-pawn-mirror	crates/rfish-engine/src/syzygy/probe.rs	tools/cases/tb4.fens	8/3k4/8/1K4p1/6P1/8/8/8 b
+syzygy-cursed-win	crates/rfish-engine/src/syzygy/probe.rs	tools/cases/tbcursed.uci	8/8/8/3k4/p7/8/2N5/N3K3 w
+syzygy-blessed-loss	crates/rfish-engine/src/syzygy/probe.rs	tools/cases/tbcursed.uci	n3k3/2n5/8/3K4/P7/8/8/8 w
 node-limited-stop-after-an-earlier-search	crates/rfish-engine/src/search/worker.rs	tools/cases/tbcursed.uci	go nodes 234567
