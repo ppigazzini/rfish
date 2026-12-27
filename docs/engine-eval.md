@@ -1053,6 +1053,8 @@ avx2 that multiply is `lea (%r14,%rax,8),%rax` — the scale is an addressing mo
 multiply is FREE. At sse41 `ROWS_PER_FEATURE` is 16, which no `lea` scale reaches, so it is one
 `shl` per (row, tile), ~23M gross before the cost of scaling and of four more scratch buffers.
 Re-derive it there before spending a session; do not quote the ~6M figure at either tier.
+What does pay is looking the whole row up, bounds test included: see "Where the fold stands, per
+row".
 
 **There is no structural gap left in the accumulator's route mix.** ../mcfish's own counters,
 built with `MCFISH_ACC_STATS=1` and run on the IDENTICAL `bench 16 1 8`, report 62,975
@@ -1152,18 +1154,32 @@ already worst on. Do not re-derive it.
 | | per (row, tile) |
 |---|---|
 | the arithmetic — eight `vpmovsxbw` + eight `vpsubw` over 128 lanes | 16 instructions |
-| the ADDRESSING — `&tp_rows[index * ROWS_PER_FEATURE + t]` | **8 instructions** |
+| the ADDRESSING, an index per tile — `&tp_rows[index * ROWS_PER_FEATURE + t]` | 8 instructions |
+| the ADDRESSING, a row looked up before the tiles: one load, and the loop's own three | **4 instructions** |
 
 The row count itself is right: 5.3 rows per hop over 134,525 hops, which is a per-move delta's
-worth and what upstream applies. What is left is that `index * ROWS_PER_FEATURE` is recomputed
-once per TILE rather than once per row, because the row lists are walked inside the tile loop —
-and that the bounds test upstream does not have costs two of the eight.
+worth and what upstream applies.
 
-Pre-scaling the collected indices at their push sites would remove the multiply, and it is
-worth about 6M against a 1,592M total. It is NOT taken: `collect_diff` shares those buffers
-with a bitmap keyed on the RAW index, so the two would have to disagree about what an entry
-means, across four files, for 0.4%. Recorded so the next attempt knows the size before
-starting.
+**The threat and pawn-pair rows are looked up once a fold, before its tile loop.** An index
+inside that loop is a load, a scale, an add and a bounds test for every row of every tile, and
+there are eight tiles, sixteen at sse41. `look_up` turns a list into an array of row references,
+so all of that happens once a row. Upstream does the same since `3c56285fa`: its feature sets
+write row addresses. Retired instructions, `bench 16 1 13`, 2,753,196 nodes:
+
+| | sse41 | avx2 | avx512icl |
+|---|---|---|---|
+| looked up, the array returned by value | −1.5721% | −0.2194% | +0.1208% |
+| looked up into the caller's array | **−3.7360%** | **−1.5970%** | **−1.8063%** |
+
+Returned by value, the 32 references are copied twice, eight registers each time, and the tile's
+offset is shifted again for every row. The second row also steps the loop by the offset instead.
+
+An array of 32 holds the lists of every delta on that bench and of all but one refresh in 180.
+`fold_long` folds what a longer list has left.
+
+The other half of that commit is not taken: weights stored with an offset of 128, so that rows
+can be widened in pairs. ../mcfish measured it on its own kernels at +4.034% at sse41, −0.566%
+at avx2 and +2.864% at avx512icl.
 
 ### The refresh fold had been left behind by the delta fold
 

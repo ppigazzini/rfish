@@ -503,6 +503,32 @@ const TILE: usize = 128;
 #[cfg(not(target_feature = "avx2"))]
 const TILE: usize = 64;
 
+/// Tiles in an accumulator, and in a weight row.
+const TILES: usize = L1 / TILE;
+
+/// One threat or pawn-pair feature's weights.
+type TpRow = [i8; L1];
+
+/// How many rows of a list a fold looks up before it walks the tiles.
+///
+/// No delta on the bench has more, and one refresh in 180 does.
+const LOOKED_UP: usize = 32;
+
+/// What a looked-up slot past the end of its list points at.
+static NO_ROW: TpRow = [0; L1];
+
+/// An accumulator as its tiles.
+#[inline(always)]
+fn tiles(acc: &[i16]) -> &[[i16; TILE]; TILES] {
+    acc.as_chunks::<TILE>().0.first_chunk().expect("an accumulator is L1 wide")
+}
+
+/// [`tiles`], to write.
+#[inline(always)]
+fn tiles_mut(acc: &mut [i16]) -> &mut [[i16; TILE]; TILES] {
+    acc.as_chunks_mut::<TILE>().0.first_chunk_mut().expect("an accumulator is L1 wide")
+}
+
 /// [`FT_MAX_VAL`] at the accumulator's own width.
 const FT_MAX: i16 = FT_MAX_VAL as i16;
 
@@ -656,7 +682,7 @@ impl FeatureTransformer {
         ka: (&[KaIndex], &[KaIndex]),
         tp: (&[TpIndex], &[TpIndex]),
     ) {
-        // Both weight tables viewed as TILE-wide ROWS, once for the whole call. `base` was
+        // The king-piece table viewed as TILE-wide ROWS, once for the whole call. `base` was
         // `index * L1 + off` and the row was taken with a range slice, so every one of the
         // four inner loops paid a range bounds test and then walked a `zip` iterator: 94.5M
         // instructions of `slice::iter` and `ptr::non_null` machinery sat inside `transform`
@@ -665,10 +691,11 @@ impl FeatureTransformer {
         // `0..TILE` needs no check at either end.
         const ROWS_PER_FEATURE: usize = L1 / TILE;
         let ka_rows = <[i8]>::as_chunks::<TILE>(&self.weights).0;
-        let tp_rows = <[i8]>::as_chunks::<TILE>(&self.threat_and_pp_weights).0;
-        let src_rows = src.as_chunks::<TILE>().0;
-        for (t, chunk) in dst.as_chunks_mut::<TILE>().0.iter_mut().enumerate() {
-            let mut tile = src_rows[t];
+        let (mut sub_rows, mut add_rows) = ([&NO_ROW; LOOKED_UP], [&NO_ROW; LOOKED_UP]);
+        let (subs, adds) = (self.look_up(tp.1, &mut sub_rows), self.look_up(tp.0, &mut add_rows));
+        let (from, to) = (tiles(src), tiles_mut(dst));
+        for (t, o) in (0..L1).step_by(TILE).enumerate() {
+            let mut tile = from[t];
             for &index in ka.1 {
                 let w = &ka_rows[index.get() as usize * ROWS_PER_FEATURE + t];
                 for j in 0..TILE {
@@ -684,19 +711,63 @@ impl FeatureTransformer {
                     tile[j] = tile[j].wrapping_add(i16::from(w[j]));
                 }
             }
-            for &index in tp.1 {
-                let w = &tp_rows[index.get() as usize * ROWS_PER_FEATURE + t];
+            for row in subs {
+                let w: &[i8; TILE] = row[o..].first_chunk().expect("a tile inside the row");
                 for j in 0..TILE {
                     tile[j] = tile[j].wrapping_sub(i16::from(w[j]));
                 }
             }
-            for &index in tp.0 {
-                let w = &tp_rows[index.get() as usize * ROWS_PER_FEATURE + t];
+            for row in adds {
+                let w: &[i8; TILE] = row[o..].first_chunk().expect("a tile inside the row");
                 for j in 0..TILE {
                     tile[j] = tile[j].wrapping_add(i16::from(w[j]));
                 }
             }
-            *chunk = tile;
+            to[t] = tile;
+        }
+        self.fold_rest(dst, tp);
+    }
+
+    /// The rows of `list`, up to [`LOOKED_UP`] of them, written to `at`.
+    ///
+    /// Once a fold, where an index into the table inside the tile loop is a bounds test, a
+    /// scale and an add for every row of every tile. `at` belongs to the caller: returned by
+    /// value it is copied twice, which costs most of what the lookup saves.
+    #[inline(always)]
+    fn look_up<'a, 'b>(
+        &'a self,
+        list: &[TpIndex],
+        at: &'b mut [&'a TpRow; LOOKED_UP],
+    ) -> &'b [&'a TpRow] {
+        let table = self.threat_and_pp_weights.as_chunks::<L1>().0;
+        for (slot, index) in at.iter_mut().zip(list) {
+            *slot = &table[index.get() as usize];
+        }
+        &at[..list.len().min(LOOKED_UP)]
+    }
+
+    /// Fold what [`FeatureTransformer::look_up`] left of either list.
+    #[inline(always)]
+    fn fold_rest(&self, acc: &mut [i16], tp: (&[TpIndex], &[TpIndex])) {
+        if tp.0.len().max(tp.1.len()) > LOOKED_UP {
+            self.fold_long(acc, tp);
+        }
+    }
+
+    /// One row at a time: a list this long is a refresh far from the board its entry holds.
+    #[cold]
+    #[inline(never)]
+    fn fold_long(&self, acc: &mut [i16], (adds, subs): (&[TpIndex], &[TpIndex])) {
+        let table = self.threat_and_pp_weights.as_chunks::<L1>().0;
+        for index in subs.iter().skip(LOOKED_UP) {
+            for (a, &w) in acc.iter_mut().zip(&table[index.get() as usize]) {
+                *a = a.wrapping_sub(i16::from(w));
+            }
+        }
+        for index in adds.iter().skip(LOOKED_UP) {
+            for (a, &w) in acc.iter_mut().zip(&table[index.get() as usize]) {
+                *a = a.wrapping_add(i16::from(w));
+            }
         }
     }
 
@@ -717,18 +788,19 @@ impl FeatureTransformer {
         ka: (&[KaIndex], &[KaIndex]),
         tp: (&[TpIndex], &[TpIndex]),
     ) {
-        // Both weight tables as TILE-wide ROWS, exactly as [`FeatureTransformer::fold_into`]
-        // takes them: `index * ROWS_PER_FEATURE + t` indexes a `[_; TILE]` array, where a
+        // The king-piece table as TILE-wide ROWS, exactly as [`FeatureTransformer::fold_into`]
+        // takes it: `index * ROWS_PER_FEATURE + t` indexes a `[_; TILE]` array, where a
         // `base..base + TILE` range slice costs a bounds test per row and then walks a `zip`
         // iterator over it. That shape was worth 19.3M on the delta path; the refresh path is
         // the other half of the same fold and had been left behind, and it is worth 28.9M
         // here because a refresh applies MORE rows than a one-hop delta does.
         const ROWS_PER_FEATURE: usize = L1 / TILE;
         let ka_rows = <[i8]>::as_chunks::<TILE>(&self.weights).0;
-        let tp_rows = <[i8]>::as_chunks::<TILE>(&self.threat_and_pp_weights).0;
-        let mirror_tiles = mirror.as_chunks_mut::<TILE>().0;
-        for (t, chunk) in acc.as_chunks_mut::<TILE>().0.iter_mut().enumerate() {
-            let mut tile = *chunk;
+        let (mut sub_rows, mut add_rows) = ([&NO_ROW; LOOKED_UP], [&NO_ROW; LOOKED_UP]);
+        let (subs, adds) = (self.look_up(tp.1, &mut sub_rows), self.look_up(tp.0, &mut add_rows));
+        let (slot, copy) = (tiles_mut(acc), tiles_mut(mirror));
+        for (t, o) in (0..L1).step_by(TILE).enumerate() {
+            let mut tile = slot[t];
             for &index in ka.1 {
                 let w = &ka_rows[index.get() as usize * ROWS_PER_FEATURE + t];
                 for j in 0..TILE {
@@ -744,23 +816,23 @@ impl FeatureTransformer {
                     tile[j] = tile[j].wrapping_add(i16::from(w[j]));
                 }
             }
-            for &index in tp.1 {
-                let w = &tp_rows[index.get() as usize * ROWS_PER_FEATURE + t];
+            for row in subs {
+                let w: &[i8; TILE] = row[o..].first_chunk().expect("a tile inside the row");
                 for j in 0..TILE {
                     tile[j] = tile[j].wrapping_sub(i16::from(w[j]));
                 }
             }
-            for &index in tp.0 {
-                let w = &tp_rows[index.get() as usize * ROWS_PER_FEATURE + t];
+            for row in adds {
+                let w: &[i8; TILE] = row[o..].first_chunk().expect("a tile inside the row");
                 for j in 0..TILE {
                     tile[j] = tile[j].wrapping_add(i16::from(w[j]));
                 }
             }
-            *chunk = tile;
-            if let Some(m) = mirror_tiles.get_mut(t) {
-                *m = tile;
-            }
+            slot[t] = tile;
+            copy[t] = tile;
         }
+        self.fold_rest(acc, tp);
+        self.fold_rest(mirror, tp);
     }
 
     /// Fold king-piece rows into an accumulator IN PLACE.
@@ -811,31 +883,30 @@ impl FeatureTransformer {
         dst: &mut [i16],
         tp: (&[TpIndex], &[TpIndex]),
     ) {
-        const ROWS_PER_FEATURE: usize = L1 / TILE;
-        let tp_rows = <[i8]>::as_chunks::<TILE>(&self.threat_and_pp_weights).0;
-        let a_tiles = a.as_chunks::<TILE>().0;
-        let p_tiles = parent.as_chunks::<TILE>().0;
-        let b_tiles = b.as_chunks::<TILE>().0;
-        for (t, chunk) in dst.as_chunks_mut::<TILE>().0.iter_mut().enumerate() {
-            let (av, pv, bv) = (&a_tiles[t], &p_tiles[t], &b_tiles[t]);
+        let (mut sub_rows, mut add_rows) = ([&NO_ROW; LOOKED_UP], [&NO_ROW; LOOKED_UP]);
+        let (subs, adds) = (self.look_up(tp.1, &mut sub_rows), self.look_up(tp.0, &mut add_rows));
+        let (a, parent, b, to) = (tiles(a), tiles(parent), tiles(b), tiles_mut(dst));
+        for (t, o) in (0..L1).step_by(TILE).enumerate() {
+            let (av, pv, bv) = (&a[t], &parent[t], &b[t]);
             let mut tile = [0i16; TILE];
             for j in 0..TILE {
                 tile[j] = av[j].wrapping_add(pv[j]).wrapping_sub(bv[j]);
             }
-            for &index in tp.1 {
-                let w = &tp_rows[index.get() as usize * ROWS_PER_FEATURE + t];
+            for row in subs {
+                let w: &[i8; TILE] = row[o..].first_chunk().expect("a tile inside the row");
                 for j in 0..TILE {
                     tile[j] = tile[j].wrapping_sub(i16::from(w[j]));
                 }
             }
-            for &index in tp.0 {
-                let w = &tp_rows[index.get() as usize * ROWS_PER_FEATURE + t];
+            for row in adds {
+                let w: &[i8; TILE] = row[o..].first_chunk().expect("a tile inside the row");
                 for j in 0..TILE {
                     tile[j] = tile[j].wrapping_add(i16::from(w[j]));
                 }
             }
-            *chunk = tile;
+            to[t] = tile;
         }
+        self.fold_rest(dst, tp);
     }
 
     /// The active feature sets, one per perspective, in generation order.
@@ -1386,6 +1457,41 @@ mod tests {
     /// Walks a real line, driving the scratch exactly as the search's `do_move` does, and
     /// compares each ply against a scratch that has seen nothing. A delta that drifts shows
     /// up at the ply it drifts on, with the move that caused it.
+    /// Every fold applies a list whole, whether or not it looks all of it up at once.
+    #[test]
+    fn a_fold_applies_the_rows_past_the_ones_it_looks_up() {
+        let mut ft = FeatureTransformer::new();
+        for (i, w) in ft.threat_and_pp_weights.iter_mut().enumerate() {
+            *w = ((i * 104_729) % 41) as i8 - 20;
+        }
+        let row =
+            |f: &TpIndex, j: usize| i16::from(ft.threat_and_pp_weights[f.get() as usize * L1 + j]);
+        let list = |from: u32, n: usize| (from..).take(n).map(TpIndex::threat).collect::<Vec<_>>();
+        let base: Vec<i16> = (0..L1 as i16).collect();
+        let zero = vec![0i16; L1];
+
+        for (added, removed) in [(0, 0), (3, 2), (LOOKED_UP, LOOKED_UP + 1), (3 * LOOKED_UP, 1)] {
+            let (adds, subs) = (list(100, added), list(9_000, removed));
+            let want: Vec<i16> = (0..L1)
+                .map(|j| {
+                    base[j] + adds.iter().map(|f| row(f, j)).sum::<i16>()
+                        - subs.iter().map(|f| row(f, j)).sum::<i16>()
+                })
+                .collect();
+            let (ka, tp) = ((&[][..], &[][..]), (&adds[..], &subs[..]));
+
+            let mut into = zero.clone();
+            ft.fold_into(&base, &mut into, ka, tp);
+            let (mut slot, mut mirror) = (base.clone(), zero.clone());
+            ft.fold_mirror(&mut slot, &mut mirror, ka, tp);
+            let mut hybrid = zero.clone();
+            ft.fold_hybrid(&base, &zero, &zero, &mut hybrid, tp);
+            for got in [into, slot, mirror, hybrid] {
+                assert_eq!(got, want, "{added} added, {removed} removed");
+            }
+        }
+    }
+
     #[test]
     fn rolling_a_line_forward_reaches_what_a_refresh_reaches() {
         use crate::board::movegen::generate_legal;
