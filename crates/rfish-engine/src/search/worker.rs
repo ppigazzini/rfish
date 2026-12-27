@@ -40,15 +40,15 @@ use crate::board::types::{
 };
 use crate::eval;
 use crate::eval::nnue::{Network, Scratch};
+use crate::state::keys::{
+    CaptureKey, ContKey, CorrKey, InCheck, WasCapture, cont_plane_index, corr_plane_index,
+};
 use crate::state::{
     Elapsed, Limits, MEAN_SQUARED_SENTINEL, RootMove, STACK_BASE, STACK_SIZE, SearchOptions,
     SharedState, StackEntry, StackIx, TimeBudget,
 };
 
-use super::history::{
-    Bonus, CORRECTION_LIMIT, CaptureKey, ContKey, CorrKey, Histories, InCheck,
-    LOW_PLY_HISTORY_SIZE, WasCapture, cont_plane_index, corr_plane_index,
-};
+use super::history::{Bonus, CORRECTION_LIMIT, Histories, LOW_PLY_HISTORY_SIZE};
 use super::movepick::{ContKeys, MoveBuf, MovePicker};
 use super::score::Score;
 use super::skill::{Prng, Skill};

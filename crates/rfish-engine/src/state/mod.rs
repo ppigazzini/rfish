@@ -11,7 +11,9 @@ use std::time::Instant;
 use crate::board::types::{
     Color, GamePly, MAX_PLY, Move, Ply, VALUE_DRAW, VALUE_INFINITE, VALUE_NONE, Value,
 };
-use crate::search::history::{CaptureKey, ContKey, CorrKey};
+use keys::{CaptureKey, ContKey, CorrKey};
+
+pub mod keys;
 
 /// What the caller asked the search to do.
 ///

@@ -24,7 +24,8 @@ use crate::board::types::{
     VALUE_ZERO, Value, piece_value,
 };
 
-use super::history::{CaptureKey, ContKey, Histories, PawnHistory, PawnRow};
+use super::history::{Histories, PawnHistory, PawnRow};
+use crate::state::keys::{CaptureKey, ContKey};
 
 /// The six continuation planes a node reads, one to six plies back.
 ///
@@ -35,7 +36,7 @@ use super::history::{CaptureKey, ContKey, Histories, PawnHistory, PawnRow};
 /// borrow checker rather than chosen.
 ///
 /// [`ContKey`] itself, and the plane a sequence never reads, are owned by
-/// [`super::history`] alongside the table they index.
+/// [`crate::state::keys`].
 pub type ContKeys = [ContKey; 6];
 
 /// Where the picker is in its sequence. The numbering is upstream's.

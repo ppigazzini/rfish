@@ -32,6 +32,7 @@ page is the detail; this is the index into them.
 | `board/cuckoo.rs` | van Kervinck's tables: which one move would repeat a position |
 | `board/threats.rs` | the threat and pawn-pair features a move creates and destroys |
 | `state/mod.rs` | what crosses the zone boundary: `Limits`, `RootMove`, the shared signals |
+| `state/keys.rs` | the history keys a stack frame stores: `CaptureKey`, `ContKey`, `CorrKey` |
 | `search/worker.rs` | `SearchWorker`, iterative deepening, alpha-beta, quiescence |
 | `search/tt.rs`, `search/history.rs` | the shared table, and the ordering and correction tables |
 | `search/movepick.rs` | the staged picker |
@@ -187,7 +188,7 @@ cd crates/rfish-engine/src && for z in board state eval search platform; do
 done
 ```
 
-**Four** edges cross the declared direction, and they are not the same kind of thing. The list
+**Three** edges cross the declared direction, and they are not the same kind of thing. The list
 below is `zone-check`'s baseline, `CROSSINGS` in `crates/xtask/src/meta.rs`, which the gate
 prints on every run; read it there rather than trusting this copy.
 
@@ -196,11 +197,6 @@ prints on every run; read it there rather than trusting this copy.
   or the accumulator silently reuses a stale feature set, and a differential is the only
   thing that can say so. Every one of these is inside a `#[cfg(test)]` block, so no shipped
   build carries the edge. Keep it that way: the test is worth more than the arrow.
-- **`state` reads `search`, and that one is a real cycle.** `state/mod.rs` takes `ContKey`
-  and `CorrKey` from `search/history.rs` because a stack frame stores those plane indices,
-  while `search` reads `state` for `Limits` and the shared signals. The types are the
-  search's, the frame holding them is shared, and closing it means moving the plane index
-  types down into `state` or up into `search` along with the frame. **Debt, not design.**
 - **`search` reads `platform`.** `search/fuzz.rs` needs a `ThreadPool` to drive a whole
   search, which is the point of the harness. It is declared `pub mod fuzz`, not
   `#[cfg(test)] mod fuzz`, so unlike the first case this edge is compiled into every build.
@@ -214,14 +210,14 @@ prints on every run; read it there rather than trusting this copy.
   with a measurable cost, since the tablebase probe is the one seam that sits on the node path.
   It is recorded rather than fixed.
 
-None of the four is load-bearing for the search. The gate is what notices a fifth: the sibling
+None of the three is load-bearing for the search. The gate is what notices a fourth: the sibling
 C port runs a link-time zone check and the golden runs `depcheck.sh` and `linkcheck.sh` against
 a baseline that expires in both directions, and rfish has the same property from
 `cargo xtask zone-check`, in `parity`.
 
 **What it cannot see**: a `use` inside a block comment, and whether an edge is behind
 `#[cfg(test)]` — the baseline records which are, because deciding that needs a parser and the
-question the gate exists for is whether a FIFTH appears, not how the four are gated.
+question the gate exists for is whether a new one appears, not how the declared ones are gated.
 
 ## Zero dependencies
 

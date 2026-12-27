@@ -147,12 +147,6 @@ const CROSSINGS: &[CrossingEdge] = &[
         reason: "TESTS ONLY: the threat recorder is checked against the encoder that consumes it, and a differential is the only thing that can say the two agree",
     },
     CrossingEdge {
-        from: "state",
-        to: "search",
-        file: "state/mod.rs",
-        reason: "a real cycle, and DEBT rather than design: a stack frame stores `ContKey` and `CorrKey`, whose types are the search's while the frame is shared",
-    },
-    CrossingEdge {
         from: "search",
         to: "platform",
         file: "search/fuzz.rs",
@@ -176,7 +170,7 @@ const CROSSINGS: &[CrossingEdge] = &[
 ///
 /// **What it cannot see.** A `use` inside a block comment, and whether an edge is behind
 /// `#[cfg(test)]` — the baseline records which are, because deciding it needs a parser and
-/// the question the gate exists for is whether a FIFTH appears, not how the four are gated.
+/// the question the gate exists for is whether a new one appears, not how these are gated.
 pub(crate) fn zone_check() -> Result<Outcome, String> {
     let root = workspace_root().join("crates/rfish-engine/src");
     let rank = |z: &str| ZONES.iter().position(|c| *c == z);
