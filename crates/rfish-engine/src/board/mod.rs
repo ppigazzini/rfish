@@ -10,6 +10,8 @@
 pub mod attacks;
 pub mod bitboard;
 pub mod cuckoo;
+mod legality;
+mod make;
 pub mod movegen;
 pub mod position;
 pub mod threats;

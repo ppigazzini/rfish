@@ -27,7 +27,9 @@ page is the detail; this is the index into them.
 | `board/types.rs` | the value domain: `Color`, `Square`, `Piece`, `Move`, `Value`, the key spaces |
 | `board/bitboard.rs`, `board/attacks.rs` | square sets, and the magic and leaper attack tables |
 | `board/zobrist.rs` | the hash words, built by a `const fn` at compile time |
-| `board/position.rs` | the board, `StateInfo`, `do_move`/`undo_move`, the keys, `see_ge` |
+| `board/position.rs` | the board, `StateInfo`, the FEN, the keys, `see_ge` |
+| `board/make.rs` | `do_move`/`undo_move`, and the threat features each one records |
+| `board/legality.rs` | `legal` and `is_draw`, the two questions that need the generator |
 | `board/movegen.rs` | the generators, `perft`, and UCI move notation |
 | `board/cuckoo.rs` | van Kervinck's tables: which one move would repeat a position |
 | `board/threats.rs` | the threat and pawn-pair features a move creates and destroys |
@@ -99,7 +101,7 @@ flowchart TD
     QS["search/worker.rs — qsearch"]
     MP["search/movepick.rs — next_move"]
     MG["board/movegen.rs — generate"]
-    PO["board/position.rs — do_move / undo_move"]
+    PO["board/make.rs — do_move / undo_move"]
     TT["search/tt.rs — probe / store"]
     EV["eval/ — evaluate, then nnue/"]
     TB["syzygy/ — the WDL and DTZ probes"]

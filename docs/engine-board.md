@@ -75,6 +75,12 @@ the current state is a field, and every earlier one sits in a `Vec<StateInfo>` b
 [idiomatic-rust.md](idiomatic-rust.md) §1 for what that costs and buys, and §15.4 for
 why the split falls where it does.
 
+`Position`'s methods are in three files, so that no two modules of the zone read each other.
+`position.rs` holds the board and what can be asked of it alone. `make.rs` makes and unmakes a
+move and records the threats it changes, so it reads `threats.rs`. `legality.rs` holds `legal`
+and `is_draw`, which call the generator. `threats.rs` and `movegen.rs` read `position.rs`,
+which reads neither.
+
 `StateInfo`'s fields divide into two groups, exactly as upstream's do:
 
 - **Carried forward and updated incrementally**: the material, pawn, minor-piece and
