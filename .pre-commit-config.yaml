@@ -6,6 +6,11 @@
 # the same classes before the commit exists.
 minimum_pre_commit_version: "4.0.0"
 
+# `pre-commit install` sets up the message hook as well, and a hook that names no stage reads
+# the staged files only.
+default_install_hook_types: [pre-commit, commit-msg]
+default_stages: [pre-commit]
+
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v6.0.0
@@ -68,3 +73,10 @@ repos:
         language: system
         files: '\.md$'
         pass_filenames: false
+      # The message has a form as the files do (docs/writing.md), and it is cheapest to mend
+      # before the commit has a hash. `parity` reads what this missed.
+      - id: commit-lint
+        name: cargo xtask commit-lint
+        entry: cargo xtask commit-lint
+        language: system
+        stages: [commit-msg]

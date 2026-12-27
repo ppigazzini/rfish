@@ -188,10 +188,10 @@ expires in both directions.
 
 ```sh
 cargo xtask parity           # gates::parity_steps, in its order: fmt, clippy,
-                             # unsafe-lint, docs-lint, lane-coverage, zone-check,
-                             # fixture-coverage, async-check, repro-search, test,
-                             # perft, golden, golden-audit, nnue-check, tb,
-                             # signature
+                             # unsafe-lint, docs-lint, commit-lint, lane-coverage,
+                             # zone-check, fixture-coverage, async-check,
+                             # repro-search, test, perft, golden, golden-audit,
+                             # nnue-check, tb, signature
 cargo xtask signature        # just the anchor
 cargo xtask test             # unit and property suite, under the gate profile
 ```

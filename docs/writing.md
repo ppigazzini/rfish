@@ -226,6 +226,17 @@ exit 0 has already said so more precisely than any closing phrase could.
 
 **Do not `git push`.** Commit locally and stop unless asked.
 
+### `commit-lint`
+
+`cargo xtask commit-lint` holds the form: a conventional type, a subject of 72 characters, a
+blank line, a body with no line past 80, and no credit line. A line passes at any width when
+it holds a word too long for a line of its own, such as an address. `pre-commit install` sets
+the step up as the commit-msg hook, which lets a `fixup!` commit through; the gate does not,
+since such a commit is folded into the one it names before a push. The gate starts at the
+commit that added it, skips a merge and a commit by a bot, and in a shallow clone reads the
+commits the clone holds. Whether the claim is true and the evidence enough is for the author
+and the reader.
+
 ## The gate, and what it cannot see
 
 ```sh
@@ -299,6 +310,8 @@ the number.
 | gate | what it proves here | owned by |
 |---|---|---|
 | `docs-lint` | the mechanical half of documentation rot: a dead link, an absent path, a number or a list a gate computes, a step no page names, a page that does not carry the gates holding it, and a shipped file naming the internal working area | this page |
+| `commit-lint` | the form of a commit message: a type, the widths, the blank line, no credit line | this page |
 
-The section above is where its mechanics live, and the three classes it cannot reach are the
-reason this page exists at all: the gate buys the mechanical half, and the rest is a reader's.
+The sections above are where their mechanics live, and the three classes `docs-lint` cannot
+reach are the reason this page exists at all: the gate buys the mechanical half, and the rest
+is a reader's.

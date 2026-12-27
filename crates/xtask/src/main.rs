@@ -14,6 +14,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 
 mod codegen;
+mod commits;
 mod devsweep;
 mod fuzz;
 mod gates;
@@ -145,6 +146,7 @@ fn dispatch(step: &str, args: &[&str]) -> Result<Outcome, String> {
         "budget-ab" => perf::budget_ab(args),
         "warm-ab" => perf::warm_ab(args),
         "fuzz" => fuzz::fuzz(args),
+        "commit-lint" => commits::commit_lint(args),
         "lane-coverage" => meta::lane_coverage(),
         "fixture-coverage" => meta::fixture_coverage(),
         "negative-control" => meta::negative_control(args),
@@ -197,6 +199,8 @@ cargo xtask <step> — the rfish build driver
     test                  the unit and property suite
     fmt / fmt-fix         cargo fmt --check / cargo fmt
     clippy                cargo clippy -D warnings
+    commit-lint [FILE]    every commit message since the rule got a gate keeps the form
+                          docs/writing.md states; FILE reads one, as the hook does
     docs-lint             no dead doc links, no named paths that do not exist, no shipped
                           file naming the internal working area, and every page carrying
                           the gates that hold it -- routed both ways

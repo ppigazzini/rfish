@@ -44,9 +44,9 @@ the decision, and a unit test holds all three cases.
 Listed in the order `parity` runs them. See [CONTRIBUTING.md](../CONTRIBUTING.md) for what
 each asserts.
 
-`fmt` → `clippy` → `unsafe-lint` → `docs-lint` → `lane-coverage` → `zone-check` →
-`fixture-coverage` → `async-check` → `repro-search` → `test` → `perft` → `golden` →
-`golden-audit` → `nnue-check` → `tb` → `signature`
+`fmt` → `clippy` → `unsafe-lint` → `docs-lint` → `commit-lint` →
+`lane-coverage` → `zone-check` → `fixture-coverage` → `async-check` → `repro-search` →
+`test` → `perft` → `golden` → `golden-audit` → `nnue-check` → `tb` → `signature`
 
 Cheap and structural first, so a formatting mistake is reported in seconds rather than
 after a two-minute bench. `fmt-fix` is the same gate with the fix applied, and is not one
@@ -77,6 +77,7 @@ described, which is the page whose subject it holds; `this page` means the mecha
 | `lane-coverage` | does every step run somewhere, or say why not | whether the lane that runs it actually asserts anything | via `parity` | this page |
 | `fixture-coverage` | is every fixture classified and every property presented | whether the fixture exercises the property WELL | via `parity` | [shell.md](shell.md) |
 | `docs-lint` | dead links, absent paths, a number or a LIST a gate computes, and every page carrying the gates that hold it | whether a claim is TRUE — only whether it is checkable | `rfish_parity` | [writing.md](writing.md) |
+| `commit-lint` | does every commit message since the rule got a gate keep the form | whether the message is true, or its evidence enough | `rfish_parity` | [writing.md](writing.md) |
 | `unsafe-lint` | is the workspace forbid still in place | nothing else; it is one property | `rfish_parity` | [architecture.md](architecture.md) |
 | `arch-determinism` | does every tier reach the anchor | tiers this host cannot execute — it names them rather than counting them checked | `rfish_parity` | this page |
 | `tsan` | does a 4-thread search race | a race no 4-thread run happens to take | `rfish_parity` | this page |
@@ -476,7 +477,7 @@ Every lane, which is what the file has rather than the ones worth mentioning:
 
 | Lane (job id) | Displayed as | Runs |
 |---|---|---|
-| `lint` | Format, clippy and the unsafe gate | `fmt`, `clippy`, `unsafe-lint`, `docs-lint` |
+| `lint` | Format, clippy and the unsafe gate | `fmt`, `clippy`, `unsafe-lint`, `docs-lint`, and `commit-lint` over a clone with the history |
 | `zizmor` | Workflow audit (zizmor) | `uvx zizmor==1.33.1 .github/`, online audits included |
 | `actions-lock` | Actions lockfile | `gh actions-lock --verify` |
 | `test` | Linux x86-64 / macOS aarch64 / Windows x86-64 test | `cargo xtask test` on three platforms |

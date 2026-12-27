@@ -878,6 +878,15 @@ const MUTANTS: &[Mutant] = &[
         gate: "docs-lint",
     },
     Mutant {
+        // The log is right, so `commit-lint` stays green over a rule that finds nothing. The
+        // rule's own wrong example, a unit test, is what can go red.
+        label: "a commit subject of any length passes",
+        file: "crates/xtask/src/commits.rs",
+        find: "if width > SUBJECT_WIDTH {",
+        replace: "if false {",
+        gate: "test",
+    },
+    Mutant {
         // The routing every page's gates section states. A page rewritten without its section
         // is the shape the check exists for: nothing on the page tells a reader what holds it,
         // while every page that routes a gate there still points at it. Both halves fire —

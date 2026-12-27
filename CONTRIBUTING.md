@@ -55,6 +55,7 @@ owns — this table is not checked against it:
 | `clippy` | `cargo clippy --workspace --all-targets --all-features -- -D warnings` is clean |
 | `unsafe-lint` | no `unsafe`, no `allow(unsafe_code)`, and the workspace forbid is in place |
 | `docs-lint` | no dead doc links, no named `crates/`, `tools/` or `docs/` path that does not exist, no quoted bench signature, no step no page names, the documented `parity` order is the one it runs, every page carries the gates that hold it, and no tracked file names the internal working area |
+| `commit-lint` | every commit message since the rule got a gate keeps the form [docs/writing.md](docs/writing.md) states |
 | `lane-coverage` | every `xtask` step runs in a workflow, runs in `parity`, or is excused with a reason |
 | `zone-check` | no engine module names a zone at or above its own, except the crossings a baseline declares — the direction inside the crate that `cargo` cannot check |
 | `fixture-coverage` | `tools/fixture_properties.tsv` still holds: every property has a fixture that presents it, and every fixture is classified |
