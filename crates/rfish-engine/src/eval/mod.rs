@@ -20,7 +20,7 @@ pub mod nnue;
 
 use crate::board::position::Position;
 use crate::board::types::{
-    Color, PieceType, Ply, VALUE_DRAW, VALUE_TB_LOSS_IN_MAX_PLY, VALUE_TB_WIN_IN_MAX_PLY, Value,
+    PieceType, Ply, VALUE_TB_LOSS_IN_MAX_PLY, VALUE_TB_WIN_IN_MAX_PLY, Value,
 };
 
 /// The static evaluation of `pos`, from the side to move's point of view.
@@ -109,43 +109,6 @@ fn damp_and_clamp(v: Value, pos: &Position) -> Value {
     v.clamp(VALUE_TB_LOSS_IN_MAX_PLY + 1, VALUE_TB_WIN_IN_MAX_PLY - 1)
 }
 
-/// True when neither side has enough material to force mate.
-///
-/// Cheap, exact, and independent of the evaluation function: king versus king, king and a
-/// single minor versus king, and two same-coloured bishops are dead draws whatever the
-/// evaluation says.
-#[must_use]
-pub fn is_material_draw(pos: &Position) -> bool {
-    use crate::board::bitboard::Bitboard;
-    use crate::board::types::PieceType;
-
-    if pos.pieces(PieceType::Pawn).any()
-        || pos.pieces(PieceType::Rook).any()
-        || pos.pieces(PieceType::Queen).any()
-    {
-        return false;
-    }
-    let minors = pos.pieces(PieceType::Knight) | pos.pieces(PieceType::Bishop);
-    match minors.count() {
-        0 | 1 => true,
-        2 => {
-            // One minor each is a draw only when both are bishops on the same square
-            // colour; two knights cannot force mate but that case is handled by the search.
-            let white_minors = (pos.colored(Color::White) & minors).count();
-            white_minors == 1
-                && pos.count_both(PieceType::Bishop) == 2
-                && (pos.pieces(PieceType::Bishop) & Bitboard::LIGHT_SQUARES).count() != 1
-        }
-        _ => false,
-    }
-}
-
-/// The score of a drawn position.
-#[must_use]
-pub const fn draw_value() -> Value {
-    VALUE_DRAW
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -186,22 +149,6 @@ mod tests {
         let queen = Position::from_fen("4k3/8/8/8/8/8/3Q4/4K3 w - - 0 1", false).expect("valid");
         assert!(eval_classical(&queen) > eval_classical(&pawn));
         assert!(eval_classical(&pawn) > 0);
-    }
-
-    #[test]
-    fn insufficient_material_is_recognised() {
-        for fen in [
-            "4k3/8/8/8/8/8/8/4K3 w - - 0 1",
-            "4k3/8/8/8/8/8/8/4KB2 w - - 0 1",
-            "4k3/8/8/8/8/8/8/4KN2 w - - 0 1",
-        ] {
-            let pos = Position::from_fen(fen, false).expect("valid");
-            assert!(is_material_draw(&pos), "{fen}");
-        }
-        for fen in ["4k3/8/8/8/8/8/4P3/4K3 w - - 0 1", "4k3/8/8/8/8/8/8/4KR2 w - - 0 1"] {
-            let pos = Position::from_fen(fen, false).expect("valid");
-            assert!(!is_material_draw(&pos), "{fen}");
-        }
     }
 
     #[test]

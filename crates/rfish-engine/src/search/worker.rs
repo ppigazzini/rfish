@@ -3705,18 +3705,6 @@ fn pawn_single_push(
     pawns.shift(crate::board::types::Direction::pawn_push(c))
 }
 
-/// Mate score to `mate in N` in full moves, as the UCI `score mate` field wants it.
-#[must_use]
-pub fn score_to_uci(v: Value, pos: &Position) -> String {
-    Score::new(v, pos).to_uci()
-}
-
-/// The colour whose clock a search reads.
-#[must_use]
-pub fn searching_side(pos: &Position) -> Color {
-    pos.side_to_move()
-}
-
 #[cfg(test)]
 mod tests {
 
@@ -3895,7 +3883,7 @@ mod tests {
         assert_eq!(format!("{:?}", r.best_move), "a1a8");
         assert!(r.score >= VALUE_MATE - 3, "score {} is not a mate score", r.score);
         let pos = Position::from_fen("6k1/5ppp/8/8/8/8/8/R3K3 w - - 0 1", false).expect("valid");
-        assert_eq!(score_to_uci(r.score, &pos), "mate 1");
+        assert_eq!(Score::new(r.score, &pos).to_uci(), "mate 1");
     }
 
     #[test]

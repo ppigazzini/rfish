@@ -17,13 +17,6 @@ use std::time::Instant;
 use crate::board::types::{Color, GamePly};
 use crate::state::{Budget, Elapsed, Limits, SearchOptions, TimeBudget};
 
-/// Milliseconds reserved for the move to reach the GUI.
-///
-/// Upstream calls this `Move Overhead` and exposes it as an option; the default is the
-/// same here. A network GUI needs more, and a value that is too small loses games on time
-/// through no fault of the search.
-pub const DEFAULT_MOVE_OVERHEAD: u64 = 10;
-
 /// The clock model for one game.
 #[derive(Clone, Copy, Debug)]
 pub struct TimeManagement {

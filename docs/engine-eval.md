@@ -169,9 +169,6 @@ source, while the feature indexing behind the raw score is where a port goes sil
 `eval` prints the scaled value too, as its final line, and `golden-audit` holds that line to
 upstream's through `tools/eval.golden`.
 
-`is_material_draw` sits beside this and is not part of it, and nothing in the engine calls it:
-the search ends a node on `Position::is_draw` alone, as upstream's does.
-
 ## The quantisation is the specification
 
 Everything is integer arithmetic on a fixed scale, and the shifts are where the scale

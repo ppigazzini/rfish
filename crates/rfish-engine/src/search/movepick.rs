@@ -20,8 +20,7 @@ use crate::board::bitboard::Bitboard;
 use crate::board::movegen::{GenType, MoveSink, generate_into};
 use crate::board::position::Position;
 use crate::board::types::{
-    File, MAX_MOVES, Move, MoveType, PIECE_NB, PIECE_VALUE, Piece, PieceType, Ply, Square,
-    VALUE_ZERO, Value, piece_value,
+    MAX_MOVES, Move, PIECE_NB, PIECE_VALUE, Piece, PieceType, Ply, VALUE_ZERO, Value, piece_value,
 };
 
 use super::history::{Histories, PawnHistory, PawnRow};
@@ -715,26 +714,13 @@ impl MovePicker {
     }
 }
 
-/// The square a move ends on, for the continuation tables. Castling is keyed by the king's
-/// destination, not the rook's square, so the plane matches the position that follows.
-#[inline]
-#[must_use]
-pub fn continuation_to(m: Move) -> Square {
-    if m.move_type() == MoveType::Castling {
-        let king_side = m.to() > m.from();
-        Square::make(if king_side { File::G } else { File::C }, m.from().rank())
-    } else {
-        m.to()
-    }
-}
-
 #[cfg(test)]
 mod tests {
 
     use super::*;
     use crate::board::movegen::generate_legal;
     use crate::board::position::START_FEN;
-    use crate::board::types::Rank;
+    use crate::board::types::{File, Rank, Square};
 
     /// The depth at which the quiet sort's limit falls to the good-quiet threshold, which is
     /// what decides whether the stage may stop at the first move below the bar.
@@ -1048,16 +1034,5 @@ mod tests {
         ];
         partial_insertion_sort(&mut v, 0);
         assert_eq!([v[0].mv, v[1].mv, v[2].mv], [a, b, c]);
-    }
-
-    #[test]
-    fn castling_is_keyed_by_the_kings_destination() {
-        let pos = Position::from_fen("r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1", false).expect("valid");
-        let castle = generate_legal(&pos)
-            .iter()
-            .copied()
-            .find(|m| m.move_type() == MoveType::Castling && m.to() > m.from())
-            .expect("O-O is legal");
-        assert_eq!(continuation_to(castle), Square::make(File::new(6), Rank::new(0)));
     }
 }

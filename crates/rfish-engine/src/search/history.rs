@@ -429,15 +429,6 @@ impl PieceToHistory {
         apply_gravity::<CONTINUATION_LIMIT>(&mut self.table[pc.index()][to.index()], bonus);
     }
 
-    /// Update at the correction clamp rather than the continuation one.
-    ///
-    /// The same plane shape serves two tables with different limits, and the limit is part
-    /// of the gravity arithmetic — using the wrong one changes every stored value.
-    #[inline(always)]
-    pub fn update_correction(&mut self, pc: Piece, to: Square, bonus: Bonus) {
-        apply_gravity::<CORRECTION_LIMIT>(&mut self.table[pc.index()][to.index()], bonus);
-    }
-
     /// Reset every entry to `v`.
     ///
     /// Upstream fills the continuation planes with a negative sentinel rather than zero,
@@ -831,7 +822,8 @@ mod tests {
             Square::make(File::new(1), Rank::new(1)),
             Square::make(File::new(0), Rank::new(2)),
         );
-        assert_eq!(h.captures.get(CaptureKey::of(&pos, bxa3, Bitboard::ALL)), -731);
+        let attacked = Bitboard::from_square(bxa3.to());
+        assert_eq!(h.captures.get(CaptureKey::of(&pos, bxa3, attacked)), -731);
         assert_eq!(
             h.pawn.get(
                 PawnHistory::row(PawnKey::new(0)),

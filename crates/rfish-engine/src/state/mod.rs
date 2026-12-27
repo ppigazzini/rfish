@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Instant;
 
 use crate::board::types::{
-    Color, GamePly, MAX_PLY, Move, Ply, VALUE_DRAW, VALUE_INFINITE, VALUE_NONE, Value,
+    GamePly, MAX_PLY, Move, Ply, VALUE_DRAW, VALUE_INFINITE, VALUE_NONE, Value,
 };
 use keys::{CaptureKey, ContKey, CorrKey};
 
@@ -898,13 +898,6 @@ impl StackIx {
         debug_assert!(self.0 >= STACK_BASE, "a sentinel slot holds no ply");
         Ply::new((self.0 - STACK_BASE) as i32)
     }
-}
-
-/// Which side's clock a colour reads.
-#[inline(always)]
-#[must_use]
-pub fn clock_index(c: Color) -> usize {
-    c.index()
 }
 
 #[cfg(test)]

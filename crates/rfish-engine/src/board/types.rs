@@ -897,14 +897,6 @@ impl Move {
         Square((self.0 & 0x3F) as u8)
     }
 
-    /// `from` and `to` packed together, as upstream's `from_to()`: the 12-bit key the
-    /// butterfly history tables are indexed by.
-    #[inline(always)]
-    #[must_use]
-    pub const fn from_to(self) -> usize {
-        (self.0 & 0x0FFF) as usize
-    }
-
     /// What kind of move this is.
     #[inline(always)]
     #[must_use]
@@ -1181,13 +1173,6 @@ pub const PIECE_VALUE: [Value; PIECE_NB] = [
     VALUE_ZERO,
     VALUE_ZERO,
 ];
-
-/// Value of a piece type.
-#[inline(always)]
-#[must_use]
-pub const fn piece_type_value(pt: PieceType) -> Value {
-    PIECE_VALUE[pt as usize]
-}
 
 /// Value of a piece, colour bit and all.
 #[inline(always)]

@@ -29,12 +29,6 @@ pub struct Bitboard(u64);
 impl Bitboard {
     /// The empty set.
     pub const EMPTY: Bitboard = Bitboard(0);
-    /// Every square.
-    pub const ALL: Bitboard = Bitboard(!0);
-    /// The 32 light squares.
-    pub const LIGHT_SQUARES: Bitboard = Bitboard(0x55AA_55AA_55AA_55AA);
-    /// The 32 dark squares.
-    pub const DARK_SQUARES: Bitboard = Bitboard(0xAA55_AA55_AA55_AA55);
 
     /// The singleton set holding `sq`.
     #[inline(always)]
@@ -94,12 +88,6 @@ impl Bitboard {
         self.0 &= !(1u64 << sq.index());
     }
 
-    /// Flip `sq`'s membership.
-    #[inline(always)]
-    pub const fn toggle(&mut self, sq: Square) {
-        self.0 ^= 1u64 << sq.index();
-    }
-
     /// The number of squares in the set.
     #[inline(always)]
     #[must_use]
@@ -157,20 +145,6 @@ impl Bitboard {
         let sq = self.lsb();
         self.0 &= self.0 - 1;
         sq
-    }
-
-    /// The member frontmost from `c`'s point of view: the most significant for White,
-    /// the least for Black. Upstream's `frontmost_sq`.
-    ///
-    /// # Panics
-    /// Panics on the empty set.
-    #[inline(always)]
-    #[must_use]
-    pub const fn frontmost(self, c: Color) -> Square {
-        match c {
-            Color::White => self.msb(),
-            Color::Black => self.lsb(),
-        }
     }
 
     /// Shift every member one square in `d`, dropping members that would wrap around a
