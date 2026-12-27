@@ -152,6 +152,8 @@ pub(crate) struct Engine {
     network: Option<Arc<nnue::Network>>,
     /// The processor topology the `NumaPolicy` option selected.
     numa: NumaConfig,
+    /// The last `NumaPolicy` accepted. The option itself keeps a refused value.
+    numa_policy: String,
     /// Whether an input reader is clearing the stop flag on this engine's behalf.
     ///
     /// There are two ways in: the shipped binary, which reads ahead on its own thread, and a
@@ -183,6 +185,7 @@ impl Engine {
         let tt = TranspositionTable::new(options.spin("Hash") as usize);
         let pool = ThreadPool::new(options.spin("Threads") as usize);
         let numa = NumaConfig::from_system(numa::DEFAULT_AUTO_POLICY, true);
+        let numa_policy = options.text("NumaPolicy").to_string();
         Engine {
             fatal: false,
             net_report: String::new(),
@@ -194,6 +197,7 @@ impl Engine {
             tablebases: None,
             network: None,
             numa,
+            numa_policy,
             reader_owns_stop: false,
         }
     }
@@ -413,12 +417,13 @@ impl Engine {
                 None => return false,
             },
         };
+        self.numa_policy = value.to_string();
         true
     }
 
     /// Whether this policy asks for the thread set to be spread across nodes.
     fn numa_distributes_threads(&self, threads: usize) -> bool {
-        match self.options.text("NumaPolicy") {
+        match self.numa_policy.as_str() {
             "none" => false,
             "auto" => self.numa.suggests_binding_threads(threads),
             // `system`, `hardware`, or an explicit spec: the operator asked for it.
@@ -1575,6 +1580,22 @@ mod tests {
             let out = drive(&[line]);
             assert!(out.contains(&format!("invalid value '{value}'")), "{line:?}: {out}");
         }
+    }
+
+    /// A refused `NumaPolicy` stays in the option, and the policy before it stays in force.
+    #[test]
+    fn a_refused_numa_policy_leaves_the_threads_as_they_were() {
+        let threads = "setoption name Threads value 2";
+        let out = drive(&[
+            "setoption name NumaPolicy value none",
+            "setoption name NumaPolicy value x",
+            threads,
+        ]);
+        assert!(out.contains("invalid value 'x', keeping previous config."), "{out}");
+        assert!(out.ends_with("info string Using 2 threads\n"), "{out}");
+
+        let out = drive(&["setoption name NumaPolicy value system", threads]);
+        assert!(out.contains("Using 2 threads with NUMA node thread distribution"), "{out}");
     }
 
     #[test]
