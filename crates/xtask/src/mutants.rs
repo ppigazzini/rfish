@@ -32,6 +32,10 @@ const TIMEOUT_SECS: &str = "300";
 /// What the test harness is told: run the engine gates too, and not the fuzz soaks.
 const HARNESS: [&str; 3] = ["--include-ignored", "--skip", "soak"];
 
+/// List the edits without colour: a lane sets `CARGO_TERM_COLOR`, and a coloured name matches
+/// no line of [`ACCEPTED`].
+const LIST: [&str; 4] = ["mutants", "--list", "--colors", "never"];
+
 /// The address space one process of a `--trial` may take, in KiB.
 const TRIAL_KIB: u32 = 8 << 20;
 
@@ -105,7 +109,7 @@ pub(crate) fn mutants(args: &[&str]) -> Result<Outcome, String> {
         let edits = capture(
             Command::new(cargo())
                 .current_dir(&root)
-                .args(["mutants", "--list"])
+                .args(LIST)
                 .args(PACKAGES.iter().flat_map(|p| ["--package", p]))
                 .arg("--in-diff")
                 .arg(&patch),
@@ -149,7 +153,7 @@ pub(crate) fn mutants(args: &[&str]) -> Result<Outcome, String> {
     let all = capture(
         Command::new(cargo())
             .current_dir(&root)
-            .args(["mutants", "--list"])
+            .args(LIST)
             .args(PACKAGES.iter().flat_map(|p| ["--package", p])),
     )?;
     let problems = judge(&accepted, &tally(&missed), &tally(&tried), &tally(&all));
