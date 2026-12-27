@@ -3739,6 +3739,7 @@ mod tests {
 
     use super::*;
     use crate::board::position::START_FEN;
+    use crate::state::Budget;
 
     fn search_fen(fen: &str, depth: i32) -> SearchResult {
         let pos = Position::from_fen(fen, false).expect("valid");
@@ -3885,6 +3886,38 @@ mod tests {
             w.iterative_deepening(&TranspositionTable::new(1), &mut SilentSink);
             assert_eq!(shared.stopped(), !pondering, "pondering: {pondering}");
         }
+    }
+
+    /// Each limit stops a search on its own: the clock past its maximum and not at it, the
+    /// others once reached. The budget counts nodes, so the elapsed count is exact.
+    #[test]
+    fn each_limit_alone_stops_a_search() {
+        let stops = |nodes: u64, limits: &Limits, spent_on_ponder: bool| {
+            let shared = SharedState::new();
+            shared.reset();
+            if spent_on_ponder {
+                shared.request_stop_on_ponderhit();
+            }
+            let mut w = SearchWorker::new(0, Arc::clone(&shared));
+            let (optimum, maximum) = (Elapsed::new(50), Elapsed::new(100));
+            w.budget = TimeBudget::new(Instant::now(), Budget::Nodes { optimum, maximum });
+            w.limits = limits.clone();
+            w.nodes = nodes;
+            w.check_time();
+            shared.stopped()
+        };
+        let clock = Limits { time: [Some(1000), None], ..Limits::default() };
+        assert!(!stops(100, &clock, false));
+        assert!(stops(101, &clock, false));
+        assert!(stops(1, &clock, true), "the budget ran out while pondering");
+
+        let move_time = Limits { move_time: Some(100), ..Limits::default() };
+        assert!(!stops(99, &move_time, false));
+        assert!(stops(100, &move_time, false));
+
+        let nodes = Limits { nodes: Some(100), ..Limits::default() };
+        assert!(!stops(99, &nodes, false));
+        assert!(stops(100, &nodes, false));
     }
 
     #[test]
