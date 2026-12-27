@@ -32,6 +32,17 @@ bestmove a2a3 ponder a7a6
 info string Network replica 1: Local memory.
 info depth 1 seldepth 3 multipv 1 score cp 27 nodes 22 tbhits 0 pv a2a3 a7a6
 bestmove a2a3 ponder a7a6
+info string Network replica 1: Local memory.
+info depth 1 seldepth 3 multipv 1 score cp 27 nodes 22 tbhits 0 pv a2a3 a7a6
+info depth 2 seldepth 3 multipv 1 score cp 90 nodes 159 tbhits 0 pv d2d4 c7c6
+info depth 3 seldepth 6 multipv 1 score cp 38 nodes 607 tbhits 0 pv e2e4 c7c6
+info depth 4 seldepth 5 multipv 1 score cp 56 nodes 714 tbhits 0 pv e2e4 c7c5
+info depth 5 seldepth 10 multipv 1 score cp 38 nodes 1515 tbhits 0 pv e2e4 e7e6 d2d4 d7d5 f1b5 c8d7
+info depth 6 seldepth 13 multipv 1 score cp 26 nodes 2995 tbhits 0 pv e2e4 g8f6 b1c3 d7d5 e4d5 f6d5
+bestmove e2e4 ponder g8f6
+info string Network replica 1: Local memory.
+info depth 1 seldepth 4 multipv 1 score cp -57 nodes 5 tbhits 0 pv a2a3 d7d5
+bestmove a2a3 ponder d7d5
 
 
 NNUE network contributions (Normalized, White to move)

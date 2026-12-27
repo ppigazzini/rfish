@@ -22,10 +22,10 @@ and the two children its DTZ walk recurses into — in `resources/syzygy5/`, and
 `tbcursed` golden case pins both probes (DTZ 122 and −115, matching mcfish's own golden),
 a search on each, and mcfish's two node-limited searches with probes firing mid-search.
 `golden` holds rfish to it on every push; `golden-audit` holds it to the oracle weekly.
-The case SKIPS without the set. Those node legs are the only witness to where the clock
-countdown is zeroed: per game, in `SearchWorker::clear`, as upstream's `ThreadPool::clear`
-does, not per `go` — zeroed per search, a node-limited stop after a game's first search
-lands on a different node, and no depth-limited gate can see it.
+The case SKIPS without the set. Those node legs and the `golimits` case hold
+where the clock countdown is zeroed: at the start of every `go`, as upstream's `start_thinking`
+does. A countdown carried over from the last search stops a node-limited one on a different
+node, and no depth-limited gate can see it.
 
 Not done: a block cache, without which a 7-man set would be gigabytes resident. It is
 blocked on table data rather than on code.
