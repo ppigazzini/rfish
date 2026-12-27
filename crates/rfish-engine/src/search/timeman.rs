@@ -384,6 +384,31 @@ mod tests {
         assert!(plan(60_000, 240_000, Some(2)) < plan(60_000, 60_000, Some(2)));
     }
 
+    /// `ucinewgame` forgets the game before it: the next one is planned as a first one is.
+    ///
+    /// The node budget and the time-left factor are computed on a game's first move and kept
+    /// to its end, so one that `clear` left would plan the next game from this one's clock.
+    /// No golden and no bench plays two games on a clock.
+    #[test]
+    fn a_new_game_is_planned_as_the_first_one_is() {
+        for (nodestime, mtg) in [(0, None), (600, None), (600, Some(40))] {
+            let opts = SearchOptions { nodestime, ..SearchOptions::default() };
+            let play = |tm: &mut TimeManagement, ms: u64, mtg: Option<u32>| {
+                tm.init(&mut limits_with_clock(ms, 0, mtg), Color::White, GamePly::new(1), &opts);
+                (tm.budget().optimum(), tm.budget().maximum())
+            };
+            let first = play(&mut TimeManagement::default(), 10_000, mtg);
+
+            let mut tm = TimeManagement::default();
+            play(&mut tm, 600_000, mtg.map(|m| m / 2));
+            let mut kept = tm;
+            assert_ne!(play(&mut kept, 10_000, mtg), first, "the first game must leave a mark");
+
+            tm.clear();
+            assert_eq!(play(&mut tm, 10_000, mtg), first, "nodestime {nodestime}, {mtg:?}");
+        }
+    }
+
     /// A cyclic control refills the NODE budget when the cycle rolls over.
     ///
     /// Under `nodestime` the whole-game budget is derived once, from the first clock. A
