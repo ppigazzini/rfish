@@ -1085,7 +1085,8 @@ impl SearchWorker {
         self.pos.do_move(best);
         if !self.pos.is_draw(Ply::new(1)) {
             let probe = tt.probe(self.pos.key());
-            if probe.hit && probe.data.mv.is_ok() && self.pos.legal(probe.data.mv) {
+            // A miss carries no move, and `legal` refuses that one as it does a colliding entry's.
+            if self.pos.legal(probe.data.mv) {
                 self.root_moves[0].pv.push(probe.data.mv);
             }
         }
