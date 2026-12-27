@@ -62,6 +62,7 @@ go-clock-managed-by-nodestime	crates/rfish-engine/src/search/worker.rs	tools/cas
 single-root-move-cap-under-nodestime	crates/rfish-engine/src/search/worker.rs	tools/cases/timeman.uci	position fen 7k/8/8/8/8/r7/1N6/K7 w - - 0 1\ngo wtime 120000 btime 120000 nodes 2000000
 option-nodestime	crates/rfish-engine/src/search/timeman.rs	tools/cases/timeman.uci	setoption name nodestime value 20
 go-movetime-under-nodestime	crates/rfish-engine/src/search/worker.rs	tools/cases/timeman.uci	setoption name nodestime value 1\nucinewgame\nposition startpos\ngo movetime 100
+second-clocked-search-of-a-game	crates/rfish-engine/src/search/worker.rs	tools/cases/timeman.uci	go wtime 4000 btime 4000\nposition fen 1nbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQk - 0 1 moves g2g4 d7d5\ngo wtime 4000 btime 4000
 searchmoves-restricts-the-root	crates/rfish-engine/src/search/mod.rs	tools/cases/searchmoves.uci	searchmoves e2e4 d2d4
 searchmoves-order-does-not-change-the-result	crates/rfish-engine/src/search/movepick.rs	tools/cases/searchmoves.uci	searchmoves d2d4 e2e4
 searchmoves-with-an-unparsable-token	crates/rfish/src/uci.rs	tools/cases/searchmoves.uci	searchmoves e2e4 zzzz d2d4

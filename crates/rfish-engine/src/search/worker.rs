@@ -329,11 +329,10 @@ pub struct SearchWorker {
     thread_count: usize,
     /// The stability factor the previous move settled on, carried into this one.
     previous_time_reduction: f64,
-    /// The previous move's root score, for the falling-eval term.
-    best_previous_score: Value,
-    /// The previous move's averaged root score, for the same term.
+    /// The previous move's averaged root score, for the falling-eval term.
     best_previous_average_score: Value,
-    /// The last four iterations' scores, for the same term over a longer window.
+    /// The last four iterations' scores, for the same term, filled with the previous move's
+    /// score when a search starts.
     iter_value: [Value; 4],
     /// The network, shared read-only across every thread. `None` runs the classical
     /// fallback, which is what a run with no net on disk does.
@@ -436,7 +435,6 @@ impl SearchWorker {
             published_tb_hits: 0,
             thread_count: 1,
             previous_time_reduction: 0.85,
-            best_previous_score: VALUE_INFINITE,
             best_previous_average_score: VALUE_INFINITE,
             iter_value: [VALUE_ZERO; 4],
             network: None,
@@ -519,7 +517,7 @@ impl SearchWorker {
             self.reductions[i] = (2872.0 / 128.0 * (i as f64).ln()) as i32;
         }
         self.previous_time_reduction = 0.85;
-        self.best_previous_score = VALUE_INFINITE;
+        self.iter_value = [VALUE_ZERO; 4];
         self.best_previous_average_score = VALUE_INFINITE;
     }
 
@@ -1135,17 +1133,6 @@ impl SearchWorker {
             self.stack[StackIx::pre_root(i).index()].continuation_correction = CorrKey::UNREAD;
         }
 
-        if main_thread {
-            // Seed the iteration history with the previous move's score, so the
-            // falling-eval term compares against something real from the first iteration.
-            let seed = if self.best_previous_score == VALUE_INFINITE {
-                VALUE_ZERO
-            } else {
-                self.best_previous_score
-            };
-            self.iter_value = [seed; 4];
-        }
-
         let mut skill = Skill::new(self.opts.skill_level, self.opts.uci_elo);
         let mut rng = Prng::from_clock();
 
@@ -1498,7 +1485,9 @@ impl SearchWorker {
         }
 
         self.previous_time_reduction = time_reduction;
-        self.best_previous_score = self.root_moves[0].score;
+        // The falling-eval term of the next search compares against this one's score from its
+        // first iteration.
+        self.iter_value = [self.root_moves[0].score; 4];
         self.best_previous_average_score = self.root_moves[0].average_score;
 
         // Swap the handicapped choice into first place. It was searched like any other

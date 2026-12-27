@@ -10,3 +10,8 @@ setoption name nodestime value 1
 ucinewgame
 position startpos
 go movetime 100
+ucinewgame
+position fen 1nbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQk - 0 1 moves f2f4 d7d5
+go wtime 4000 btime 4000
+position fen 1nbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQk - 0 1 moves g2g4 d7d5
+go wtime 4000 btime 4000
