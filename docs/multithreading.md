@@ -88,9 +88,11 @@ multi-threaded run returns a **legal** move, joins cleanly, and honours a stop r
 `Threads` and `NumaPolicy` clear every worker's histories, the clock model and the
 transposition table, whether or not the thread count changes. Upstream does it by destroying
 the pool and building a new one; here the workers that stay are cleared and the added ones take
-the network, the tablebases and the probe limits from thread 0. `Hash` clears the table alone,
-and a `NumaPolicy` the engine refuses clears nothing. `tools/cases/optionclears.uci` holds each
-against upstream.
+the network, the tablebases and the probe limits from thread 0. `Hash` clears the table alone.
+`tools/cases/optionclears.uci` holds each against upstream.
+
+A `NumaPolicy` the engine refuses clears nothing, and the policy before it stays in force.
+Upstream exits there since `bdd7e18ed`, so no case can send one and `uci.rs` tests it.
 
 ## What is not here
 

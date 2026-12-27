@@ -374,9 +374,8 @@ impl Engine {
                     self.report_numa_config(out);
                     self.report_thread_allocation(out);
                 } else {
-                    // Upstream's wording, and upstream's behaviour: a policy the engine
-                    // cannot honour leaves the previous one in place rather than falling
-                    // back to something the operator did not ask for.
+                    // Not upstream's behaviour since its bdd7e18ed, which exits here: the
+                    // previous policy stays in force, so a mistyped one costs no session.
                     let _ = writeln!(
                         out,
                         "info string NumaPolicy: invalid value '{value}', keeping previous config."
@@ -1596,6 +1595,21 @@ mod tests {
 
         let out = drive(&["setoption name NumaPolicy value system", threads]);
         assert!(out.contains("Using 2 threads with NUMA node thread distribution"), "{out}");
+    }
+
+    /// An accepted `NumaPolicy` forgets the game, as upstream's new thread pool does, and a
+    /// refused one does not. No golden can hold the second: upstream exits there.
+    #[test]
+    fn only_an_accepted_numa_policy_forgets_the_game() {
+        let (mut engine, mut out) = (Engine::new(), Vec::new());
+        for (line, dirty) in [
+            ("go depth 1", true),
+            ("setoption name NumaPolicy value x", true),
+            ("setoption name NumaPolicy value none", false),
+        ] {
+            engine.handle(line, &mut out);
+            assert_eq!(engine.pool.is_dirty(), dirty, "{line}");
+        }
     }
 
     #[test]

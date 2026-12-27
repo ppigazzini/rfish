@@ -427,7 +427,7 @@ impl NumaConfig {
     ///
     /// `None` when a processor does not exist on this system, when one is named twice, or when
     /// nothing parsed at all. Each means the operator asked for something the engine cannot
-    /// honour, and upstream keeps the previous config rather than guessing.
+    /// honour, and the shell keeps the previous config rather than guessing.
     ///
     /// The system is read with the process affinity ignored, as upstream's
     /// `from_system(SystemNumaPolicy{}, false)` does: a processor this process may not use

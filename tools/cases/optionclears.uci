@@ -17,6 +17,3 @@ go depth 8
 setoption name NumaPolicy value none
 position startpos moves e2e4
 go depth 8
-setoption name NumaPolicy value 999999
-position startpos moves e2e4
-go depth 8

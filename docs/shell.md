@@ -196,6 +196,9 @@ Two things follow from it, and both had to move together:
   for this, so a run that ends in it produced real output to compare; a signal or an abort
   still fails.
 
+One refusal is answered otherwise. Upstream exits on a `NumaPolicy` it cannot use since
+`bdd7e18ed`; here the policy before it stays in force ([multithreading.md](multithreading.md)).
+
 ## What is not here
 
 - **No command.** Every command upstream accepts is accepted here, including the debugging
