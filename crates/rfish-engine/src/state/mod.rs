@@ -299,9 +299,31 @@ impl RootMove {
     /// the two are kept distinct: only an exact loss may be trusted.
     #[must_use]
     pub fn is_exact_loss(&self) -> bool {
-        !self.is_inexact()
-            && self.score != -VALUE_INFINITE
-            && crate::board::types::is_loss(self.score)
+        !self.is_inexact() && crate::board::types::is_loss(self.score)
+    }
+
+    /// Mark the loss of a move the handicap promoted over one that scored `best_score`.
+    ///
+    /// The better move's window cut the losing line off, so its mate distance is a bound, not
+    /// an announcement. A move the aborted iteration never reached has no score of its own and
+    /// shows its previous line instead, when that was such a loss (upstream ee8891730). Either
+    /// way the bound is one-sided, so the other side is cleared: an unsearched move can still
+    /// carry `inexact_upper`.
+    pub fn bound_promoted_loss(&mut self, best_score: Value) {
+        use crate::board::types::is_loss;
+
+        let unscored = self.score == -VALUE_INFINITE;
+        let score = if unscored { self.previous_score } else { self.score };
+        if !is_loss(score) || score >= best_score {
+            return;
+        }
+        if unscored {
+            self.score = score;
+            self.uci_score = score;
+            self.pv.clone_from(&self.previous_pv);
+        }
+        self.inexact_lower = true;
+        self.inexact_upper = false;
     }
 
     /// True when the root search takes this move and `other` together under a tablebase root:
@@ -988,6 +1010,34 @@ mod tests {
         shared.clear_stop();
         assert!(!shared.stopped());
         assert_eq!(shared.node_count(), 0);
+    }
+
+    /// Only a proven loss worse than the better move's score is marked, and only a move without
+    /// a score of its own takes its previous line.
+    #[test]
+    fn a_promoted_loss_is_shown_as_a_bound() {
+        use crate::board::types::{Square, mated_in};
+
+        let (first, reply) = (Move::new(Square::A1, Square::H1), Move::new(Square::H8, Square::A8));
+        let (sooner, later) = (mated_in(Ply::new(4)), mated_in(Ply::new(8)));
+        let marked = |score: Value, previous: Value, best: Value| {
+            let mut rm = RootMove::new(first);
+            (rm.score, rm.uci_score, rm.previous_score) = (score, score, previous);
+            rm.previous_pv = vec![first, reply];
+            rm.inexact_upper = true;
+            rm.bound_promoted_loss(best);
+            assert_eq!(rm.uci_score, rm.score);
+            assert_ne!(rm.inexact_lower, rm.inexact_upper);
+            (rm.inexact_lower, rm.score, rm.pv.len())
+        };
+        let (unscored, ordinary) = (-VALUE_INFINITE, Value::new(-300));
+
+        assert_eq!(marked(sooner, ordinary, later), (true, sooner, 1));
+        assert_eq!(marked(sooner, ordinary, sooner), (false, sooner, 1));
+        assert_eq!(marked(ordinary, sooner, later), (false, ordinary, 1));
+        assert_eq!(marked(unscored, sooner, later), (true, sooner, 2));
+        assert_eq!(marked(unscored, sooner, sooner), (false, unscored, 1));
+        assert_eq!(marked(unscored, ordinary, VALUE_DRAW), (false, unscored, 1));
     }
 
     /// The lookback bound is a `const` assertion at the definition, so this only has to

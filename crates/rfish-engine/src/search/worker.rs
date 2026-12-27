@@ -35,8 +35,8 @@ use crate::board::types::{
     Bound, Color, Expect, MAX_MOVES, MAX_PLY, Move, NodeKind, NonPv, Piece, PieceType, Ply, Pv,
     QuiescentKind, Root, Square, SquareOrNone, VALUE_DRAW, VALUE_INFINITE, VALUE_MATE,
     VALUE_MATE_IN_MAX_PLY, VALUE_NONE, VALUE_TB, VALUE_TB_LOSS_IN_MAX_PLY, VALUE_TB_WIN_IN_MAX_PLY,
-    VALUE_ZERO, Value, is_decisive, is_loss, is_mate, is_mate_or_mated, is_mated, is_valid, is_win,
-    mate_in, mated_in, piece_value,
+    VALUE_ZERO, Value, is_decisive, is_loss, is_loss_or_inf, is_mate, is_mate_or_mated, is_mated,
+    is_undecided, is_valid, is_win, mate_in, mated_in, piece_value,
 };
 use crate::eval;
 use crate::eval::nnue::{Network, Scratch};
@@ -130,6 +130,16 @@ fn multicut_correction_bonus(value: Value, static_eval: Value) -> Bonus {
 fn seek_mate_threshold(root_depth: i32) -> i32 {
     debug_assert!(root_depth > 0);
     750 + 220_000 / (root_depth * root_depth)
+}
+
+/// Whether the transposition move is searched a ply deep where quiescence was due: the entry
+/// comes from a search of two plies or more, or of one that found a decisive score.
+///
+/// No bench position and no golden tells a depth of one from its neighbours here, so a test
+/// of this function does.
+#[inline]
+fn tt_move_earns_a_ply(tt_value: Value, tt_depth: i32) -> bool {
+    (is_valid(tt_value) && !is_undecided(tt_value) && tt_depth > 0) || tt_depth > 1
 }
 
 /// How the search reports progress.
@@ -1332,8 +1342,7 @@ impl SearchWorker {
             // A mate found at an earlier iteration must not be forgotten by a later one
             // that failed to reproduce it: a shorter mate is a stronger claim, and a
             // search that lost track of it has not refuted it.
-            let forgotten_mate = last_best_score != -VALUE_INFINITE
-                && is_mate_or_mated(last_best_score)
+            let forgotten_mate = is_mate_or_mated(last_best_score)
                 && (self.root_moves[0].score.abs() < last_best_score.abs()
                     || self.root_moves[0].is_inexact());
 
@@ -1499,28 +1508,7 @@ impl SearchWorker {
             {
                 let best_score = self.root_moves[0].score;
                 self.root_moves.swap(0, i);
-                let rm = &mut self.root_moves[0];
-                // A losing line the handicap promoted past a better one was cut off by that
-                // better one's window: its mate distance is a bound, not an announcement.
-                // A pick the aborted iteration never reached has no score of its own, so it
-                // shows its previous line instead, when that was such a loss (upstream
-                // ee8891730). Either way the bound is one-sided, so the other side is
-                // cleared: an unsearched move can still carry `inexact_upper`.
-                if rm.score == -VALUE_INFINITE {
-                    if rm.previous_score != -VALUE_INFINITE
-                        && is_loss(rm.previous_score)
-                        && rm.previous_score < best_score
-                    {
-                        rm.score = rm.previous_score;
-                        rm.uci_score = rm.previous_score;
-                        rm.pv.clone_from(&rm.previous_pv);
-                        rm.inexact_lower = true;
-                        rm.inexact_upper = false;
-                    }
-                } else if is_loss(rm.score) && rm.score < best_score {
-                    rm.inexact_lower = true;
-                    rm.inexact_upper = false;
-                }
+                self.root_moves[0].bound_promoted_loss(best_score);
                 uci_pv_sent = false;
             }
         }
@@ -1886,7 +1874,7 @@ impl SearchWorker {
                     if depth >= 7
                         && tt_move.is_some()
                         && self.pos.legal(tt_move)
-                        && !is_decisive(tt_value)
+                        && is_undecided(tt_value)
                     {
                         // Verify that the position AFTER the transposition move also cuts
                         // off. A cutoff that survives one move is far less likely to be an
@@ -1994,7 +1982,7 @@ impl SearchWorker {
                 && depth < if self.seek_mate { 6 } else { 19 }
                 && eval >= beta
                 && (tt_move.is_none() || tt_capture)
-                && !is_loss(beta)
+                && !is_loss_or_inf(beta)
                 && !is_win(eval)
             {
                 let mut futility_mult = (45 + depth * 4).min(87);
@@ -2092,7 +2080,7 @@ impl SearchWorker {
             // search is good enough to prune the whole node: whatever the opponent was
             // hoping for, this refutes it.
             prob_cut_beta = beta + 242 - 66 * i32::from(improving);
-            if depth >= 3 && !is_decisive(beta) && !(is_valid(tt_value) && tt_value < prob_cut_beta)
+            if depth >= 3 && is_undecided(beta) && !(is_valid(tt_value) && tt_value < prob_cut_beta)
             {
                 let slot = SLOTS_PER_PLY * ply.index()
                     + if excluded_move.is_some() { SLOT_EXCLUDED } else { SLOT_NODE };
@@ -2145,7 +2133,7 @@ impl SearchWorker {
                             Bound::Lower,
                             self.stack[si.index()].tt_pv,
                         );
-                        if !is_decisive(value) {
+                        if is_undecided(value) {
                             return value - (prob_cut_beta - beta);
                         }
                     }
@@ -2159,9 +2147,9 @@ impl SearchWorker {
         if (tt_bound == Bound::Lower || tt_bound == Bound::Exact)
             && tt_depth >= depth - 4
             && tt_value >= prob_cut_beta
-            && !is_decisive(beta)
+            && is_undecided(beta)
             && is_valid(tt_value)
-            && !is_decisive(tt_value)
+            && is_undecided(tt_value)
             && !self.seek_mate
         {
             return prob_cut_beta;
@@ -2240,7 +2228,7 @@ impl SearchWorker {
             }
 
             // Step 15. Pruning at shallow depths.
-            if !N::ROOT && self.pos.non_pawn_material(us) > 0 && !is_loss(best_value) {
+            if !N::ROOT && self.pos.non_pawn_material(us) > 0 && !is_loss_or_inf(best_value) {
                 if move_count >= ((3 + depth * depth) >> (1 - u32::from(improving))) {
                     mp.skip_quiet_moves();
                 }
@@ -2325,7 +2313,7 @@ impl SearchWorker {
                 && excluded_move.is_none()
                 && depth >= 6 + i32::from(self.stack[si.index()].tt_pv)
                 && is_valid(tt_value)
-                && !is_decisive(tt_value)
+                && is_undecided(tt_value)
                 && (tt_bound == Bound::Lower || tt_bound == Bound::Exact)
                 && tt_depth >= depth - 3
                 && !self.is_shuffling(mv, si)
@@ -2367,7 +2355,7 @@ impl SearchWorker {
                         + i32::from(v < singular_beta - double_margin)
                         + i32::from(v < singular_beta - triple_margin);
                     depth += 1;
-                } else if v >= beta && !is_decisive(v) {
+                } else if v >= beta && is_undecided(v) {
                     // Multi-cut. The transposition move was assumed to fail high, and with
                     // it excluded the node STILL fails high -- so more than one move does,
                     // and the whole subtree can be skipped.
@@ -2469,7 +2457,7 @@ impl SearchWorker {
                 // move has to prove to reach it, so reduce it harder; where the eval is already
                 // above alpha, reduce it less. Bounded either way, and skipped once alpha is
                 // about a mate or a tablebase verdict rather than about a score.
-                if !capture && !is_decisive(alpha) {
+                if !capture && is_undecided(alpha) {
                     r += 3 * (alpha - eval).clamp(-64, 96);
                 }
 
@@ -2551,11 +2539,7 @@ impl SearchWorker {
                 // a decisive score the table already knows is not thrown away at the
                 // horizon. So is every root move, so a completed iteration never reports a
                 // PV one move long.
-                if N::ROOT
-                    || (mv == tt_move
-                        && ((is_valid(tt_value) && is_decisive(tt_value) && tt_depth > 0)
-                            || tt_depth > 1))
-                {
+                if N::ROOT || (mv == tt_move && tt_move_earns_a_ply(tt_value, tt_depth)) {
                     new_depth = new_depth.max(1);
                 }
 
@@ -2605,7 +2589,7 @@ impl SearchWorker {
                         // One improvement found is evidence the rest are unlikely to beat it,
                         // so the remaining moves are searched shallower. Bounded away from the
                         // frontier, where losing three plies would drop into quiescence.
-                        if depth > 3 && depth < 12 && !is_decisive(value) {
+                        if depth > 3 && depth < 12 && is_undecided(value) {
                             depth -= 3;
                         }
                         debug_assert!(depth > 0);
@@ -2634,7 +2618,7 @@ impl SearchWorker {
         //
         // A fail-high value is pulled back toward beta in proportion to how shallow the
         // node was: a shallow search that overshot is claiming more than it proved.
-        if best_value > beta && !is_win(best_value) && !is_loss(alpha) {
+        if best_value > beta && !is_win(best_value) && !is_loss_or_inf(alpha) {
             best_value = Value::new((best_value.get() * depth + beta.get()) / (depth + 1));
         }
 
@@ -2966,7 +2950,7 @@ impl SearchWorker {
                 best_value = self.stack[si.index()].static_eval;
 
                 if is_valid(tt_value)
-                    && !is_decisive(tt_value)
+                    && is_undecided(tt_value)
                     && match probe.data.bound {
                         Bound::Exact => true,
                         Bound::Lower => tt_value > best_value,
@@ -2988,7 +2972,7 @@ impl SearchWorker {
             if best_value >= beta {
                 // Never decisive: the static evaluation is clamped inside the tablebase range,
                 // and a table value replaces it only when it is not decisive either.
-                debug_assert!(!is_decisive(best_value), "a stand pat is never decisive");
+                debug_assert!(is_undecided(best_value), "a stand pat is never decisive");
                 // Blended toward beta rather than returned raw: nothing below this node was
                 // searched, so the full margin was never proved.
                 best_value = Value::new((478 * best_value.get() + 546 * beta.get()) / 1024);
@@ -3046,8 +3030,8 @@ impl SearchWorker {
             move_count += 1;
 
             // Step 6. Pruning
-            if !is_loss(best_value) {
-                if !gives_check && mv.to().some() != prev_sq && !is_loss(futility_base) {
+            if !is_loss_or_inf(best_value) {
+                if !gives_check && mv.to().some() != prev_sq && !is_loss_or_inf(futility_base) {
                     // Past the second move the ordering has already offered the best
                     // captures; the rest are very unlikely to change the answer.
                     if move_count > 2 {
@@ -3131,7 +3115,7 @@ impl SearchWorker {
             }
         }
 
-        if !is_decisive(best_value) && best_value > beta {
+        if is_undecided(best_value) && best_value > beta {
             best_value = Value::new((482 * best_value.get() + 542 * beta.get()) / 1024);
         }
 
@@ -4031,6 +4015,21 @@ mod tests {
         let bound = 2 * crate::board::types::VALUE_INFINITE.get();
         for m in -bound..=bound {
             assert_eq!((m / 261).max(0), m.max(0) / 261, "margin {m}");
+        }
+    }
+
+    #[test]
+    fn a_decisive_table_score_earns_its_move_a_ply_from_depth_one_and_any_score_from_two() {
+        for (value, from) in [
+            (mate_in(Ply::new(3)), 1),
+            (mated_in(Ply::new(3)), 1),
+            (VALUE_TB_WIN_IN_MAX_PLY, 1),
+            (VALUE_ZERO, 2),
+            (VALUE_NONE, 2),
+        ] {
+            for depth in -2..=4 {
+                assert_eq!(tt_move_earns_a_ply(value, depth), depth >= from, "{value:?} {depth}");
+            }
         }
     }
 

@@ -32,8 +32,9 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::board::types::{
-    Bound, Move, Ply, TtKey, VALUE_MATE, VALUE_NONE, VALUE_TB, VALUE_TB_LOSS_IN_MAX_PLY,
-    VALUE_TB_WIN_IN_MAX_PLY, Value, is_loss, is_mate, is_mated, is_valid, is_win,
+    Bound, Move, Ply, TtKey, VALUE_MATE, VALUE_MATED_IN_MAX_PLY, VALUE_NONE, VALUE_TB,
+    VALUE_TB_LOSS_IN_MAX_PLY, VALUE_TB_WIN_IN_MAX_PLY, Value, is_loss_or_inf, is_mate, is_valid,
+    is_win,
 };
 
 /// Entries per cluster.
@@ -326,7 +327,7 @@ impl TranspositionTable {
         {
             let v16 = Value::new(i32::from((e >> 32) as u16 as i16));
             if v16.abs() < crate::board::types::VALUE_INFINITE
-                && crate::board::types::is_decisive(v16)
+                && !crate::board::types::is_undecided(v16)
             {
                 // Saturating at zero: a racy read could otherwise underflow into the
                 // "occupied" encoding of a far deeper entry.
@@ -430,7 +431,7 @@ fn empty_data() -> TTData {
 pub fn value_to_tt(v: Value, ply: Ply) -> Value {
     if is_win(v) {
         v + ply.get()
-    } else if is_loss(v) {
+    } else if is_loss_or_inf(v) {
         v - ply.get()
     } else {
         v
@@ -463,8 +464,9 @@ pub fn value_from_tt(v: Value, ply: Ply, rule50: i32) -> Value {
         }
         return v - ply.get();
     }
-    if is_loss(v) {
-        if is_mated(v) && VALUE_MATE.get() + v.get() > 100 - rule50 {
+    // Neither infinite value is ever stored, so the plain bounds serve below.
+    if is_loss_or_inf(v) {
+        if v <= VALUE_MATED_IN_MAX_PLY && VALUE_MATE.get() + v.get() > 100 - rule50 {
             return VALUE_TB_LOSS_IN_MAX_PLY + 1;
         }
         if VALUE_TB.get() + v.get() > 100 - rule50 {
@@ -581,6 +583,32 @@ mod tests {
     }
 
     #[test]
+    fn a_blocked_write_ages_a_decisive_score_and_no_other() {
+        use crate::board::types::{VALUE_INFINITE, VALUE_TB_WIN_IN_MAX_PLY};
+
+        let below = VALUE_TB_WIN_IN_MAX_PLY - 1;
+        for (value, aged) in [
+            (VALUE_TB_WIN_IN_MAX_PLY, 1),
+            (VALUE_MATE, 1),
+            (below, 0),
+            (VALUE_ZERO, 0),
+            (VALUE_INFINITE, 0),
+        ] {
+            for value in [value, -value] {
+                let tt = TranspositionTable::new(1);
+                let store = |value, depth| {
+                    let p = tt.probe(tt_key(42));
+                    tt.store(p, Move::NONE, value, VALUE_ZERO, depth, Bound::Lower, false);
+                };
+                store(value, 20);
+                store(VALUE_ZERO, 1);
+                let data = tt.probe(tt_key(42)).data;
+                assert_eq!((data.value, data.depth), (value, 20 - aged), "{value:?}");
+            }
+        }
+    }
+
+    #[test]
     fn a_missing_move_does_not_erase_the_stored_one() {
         let tt = TranspositionTable::new(1);
         let key = 42;
@@ -600,6 +628,23 @@ mod tests {
         assert!(q.hit);
         assert_eq!(q.data.mv, mv);
         assert_eq!(q.data.depth, 9);
+    }
+
+    #[test]
+    fn a_win_or_loss_past_the_fifty_move_limit_is_demoted() {
+        let ply = Ply::new(3);
+        for rule50 in [0, 60, 99] {
+            let left = 100 - rule50;
+            for (best, distance) in
+                [VALUE_MATE, VALUE_TB].into_iter().flat_map(|b| (1..left + 5).map(move |d| (b, d)))
+            {
+                let win = best - distance;
+                let want =
+                    if distance > left { VALUE_TB_WIN_IN_MAX_PLY - 1 } else { win - ply.get() };
+                assert_eq!(value_from_tt(win, ply, rule50), want, "{win:?} at {rule50}");
+                assert_eq!(value_from_tt(-win, ply, rule50), -want, "{win:?} at {rule50}");
+            }
+        }
     }
 
     #[test]

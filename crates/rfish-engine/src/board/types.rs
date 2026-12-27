@@ -1209,10 +1209,18 @@ pub const fn is_win(v: Value) -> bool {
     v.0 >= VALUE_TB_WIN_IN_MAX_PLY.0
 }
 
-/// True when the value is a proven loss.
+/// True when the value is a proven loss. `-VALUE_INFINITE` is not one: it marks a move no
+/// search has scored.
 #[inline(always)]
 #[must_use]
 pub const fn is_loss(v: Value) -> bool {
+    v.0 != -VALUE_INFINITE.0 && is_loss_or_inf(v)
+}
+
+/// True when the value is a proven loss or `-VALUE_INFINITE`, in one compare.
+#[inline(always)]
+#[must_use]
+pub const fn is_loss_or_inf(v: Value) -> bool {
     v.0 <= VALUE_TB_LOSS_IN_MAX_PLY.0
 }
 
@@ -1226,6 +1234,13 @@ pub const fn is_decisive(v: Value) -> bool {
     is_win(v) || is_loss(v)
 }
 
+/// True when the value is neither decisive nor infinite, in one range check.
+#[inline(always)]
+#[must_use]
+pub const fn is_undecided(v: Value) -> bool {
+    !is_loss_or_inf(v) && v.0 < VALUE_TB_WIN_IN_MAX_PLY.0
+}
+
 /// True when the value is a mate score, as distinct from a tablebase win.
 #[inline(always)]
 #[must_use]
@@ -1233,11 +1248,11 @@ pub const fn is_mate(v: Value) -> bool {
     v.0 >= VALUE_MATE_IN_MAX_PLY.0
 }
 
-/// True when the value is a being-mated score.
+/// True when the value is a being-mated score, which `-VALUE_INFINITE` is not.
 #[inline(always)]
 #[must_use]
 pub const fn is_mated(v: Value) -> bool {
-    v.0 <= VALUE_MATED_IN_MAX_PLY.0
+    v.0 != -VALUE_INFINITE.0 && v.0 <= VALUE_MATED_IN_MAX_PLY.0
 }
 
 /// True when the value is a mate score for either side.
@@ -1965,6 +1980,25 @@ mod tests {
         for v in 0..=u16::MAX {
             assert_eq!(Move::from_raw(v).raw(), v);
         }
+    }
+
+    #[test]
+    fn a_value_is_decisive_up_to_its_bound_and_infinity_is_neither() {
+        for win in [VALUE_TB_WIN_IN_MAX_PLY, VALUE_MATE_IN_MAX_PLY, VALUE_MATE] {
+            assert!(is_win(win) && is_decisive(win) && !is_undecided(win), "{win:?}");
+            assert!(is_loss(-win) && is_decisive(-win) && !is_undecided(-win), "{win:?}");
+        }
+        let below = VALUE_TB_WIN_IN_MAX_PLY - 1;
+        for v in [below, -below, VALUE_ZERO] {
+            assert!(is_undecided(v) && !is_decisive(v), "{v:?}");
+        }
+
+        assert!(is_mated(VALUE_MATED_IN_MAX_PLY) && !is_mated(VALUE_MATED_IN_MAX_PLY + 1));
+
+        // A move no search has scored: not lost, not mated, and not an ordinary score either.
+        let unscored = -VALUE_INFINITE;
+        assert!(is_loss_or_inf(unscored));
+        assert!(!is_loss(unscored) && !is_mated(unscored) && !is_undecided(unscored));
     }
 
     #[test]
